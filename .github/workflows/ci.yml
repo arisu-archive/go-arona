@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Check release-please config
+        run: jq -e '.packages["."]["package-name"] == "go-arona"' release-please-config.json
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
