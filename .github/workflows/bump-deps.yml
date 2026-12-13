@@ -9,6 +9,9 @@ on:
       protos_version:
         type: string
         required: true
+      encoder_version:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -19,11 +22,12 @@ jobs:
     env:
       FB: ${{ inputs.flatbuffers_version }}
       PR: ${{ inputs.protos_version }}
+      ENC: ${{ inputs.encoder_version }}
     steps:
       - name: Validate inputs
         run: |
           re='^v[0-9]+\.[0-9]+\.[0-9]+$'
-          [[ "$FB" =~ $re && "$PR" =~ $re ]] || { echo "invalid version: flatbuffers=$FB protos=$PR" >&2; exit 1; }
+          [[ "$FB" =~ $re && "$PR" =~ $re && "$ENC" =~ $re ]] || { echo "invalid version: flatbuffers=$FB protos=$PR encoder=$ENC" >&2; exit 1; }
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -33,7 +37,7 @@ jobs:
       - name: Bump dependencies
         run: |
           export GOPRIVATE=github.com/arisu-archive
-          go get "github.com/arisu-archive/arona-flatbuffers@${FB}" "github.com/arisu-archive/arona-protos@${PR}"
+          go get "github.com/arisu-archive/arona-flatbuffers@${FB}" "github.com/arisu-archive/arona-protos@${PR}" "github.com/arisu-archive/protocol-encoder-go/v2@${ENC}"
           go mod tidy
           go build ./...
       - id: app-token
@@ -46,6 +50,7 @@ jobs:
       - uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ steps.app-token.outputs.token }}
-          branch: chore/bump-deps-${{ env.FB }}-${{ env.PR }}
-          commit-message: "fix(deps): bump arona-flatbuffers to ${{ env.FB }} and arona-protos to ${{ env.PR }}"
-          title: "fix(deps): bump arona-flatbuffers to ${{ env.FB }} and arona-protos to ${{ env.PR }}"
+          branch: chore/bump-deps-${{ env.FB }}-${{ env.PR }}-${{ env.ENC }}
+          commit-message: "fix(deps): bump arona-flatbuffers to ${{ env.FB }}, arona-protos to ${{ env.PR }}, and protocol-encoder-go to ${{ env.ENC }}"
+          title: "fix(deps): bump arona-flatbuffers to ${{ env.FB }}, arona-protos to ${{ env.PR }}, and protocol-encoder-go to ${{ env.ENC }}"
+          delete-branch: true
