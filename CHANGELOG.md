@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1](https://github.com/arisu-archive/go-arona/compare/v1.6.0...v1.6.1) (2026-12-13)
+
+
+### Continuous Integration
+
+* add bump-deps workflow and use App token in release-please ([#34](https://github.com/arisu-archive/go-arona/issues/34)) ([2c04fe0](https://github.com/arisu-archive/go-arona/commit/2c04fe056b0b945f768eb95cf85ac85da496729e))
+
 ## [1.6.0](https://github.com/arisu-archive/go-arona/compare/v1.5.0...v1.6.0) (2026-08-25)
 
 
