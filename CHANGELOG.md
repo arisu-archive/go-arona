@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.2](https://github.com/arisu-archive/go-arona/compare/v1.6.1...v1.6.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** bump arona-flatbuffers to v0.14.0, arona-protos to v1.11.0, and protocol-encoder-go to v2.7.0 ([#39](https://github.com/arisu-archive/go-arona/issues/39)) ([3b58068](https://github.com/arisu-archive/go-arona/commit/3b58068543c2848a5adc6fdea7bc1011d28f3945))
+
+
+### Continuous Integration
+
+* add encoder_version to bump-deps workflow ([#37](https://github.com/arisu-archive/go-arona/issues/37)) ([b73b2a0](https://github.com/arisu-archive/go-arona/commit/b73b2a01d1fed3367f39bce66df295b78001492b))
+
 ## [1.6.1](https://github.com/arisu-archive/go-arona/compare/v1.6.0...v1.6.1) (2026-12-13)
 
 
