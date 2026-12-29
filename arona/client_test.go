@@ -3,8 +3,10 @@ package arona_test
 import (
 	"context"
 	"crypto/rsa"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"math/big"
 	"net/http"
 
@@ -13,27 +15,21 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	encoder "github.com/arisu-archive/protocol-encoder-go/v2/pkg/encoder/arona"
+
 	"github.com/arisu-archive/go-arona/arona"
 )
 
 var _ = Describe("Client configuration", func() {
 	It("applies JSONSerializer changes made after WithServer to both requests and responses", func() {
-		responseBytes, err := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
-			ResponsePacket: protos.ResponsePacket{ServerTimeTicks: 4242},
-		})
-		Expect(err).NotTo(HaveOccurred())
-
-		var captured capturedRequest
+		transportCalls := 0
 		httpClient := &http.Client{
 			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-				var decodeErr error
-				captured, decodeErr = decodeMultipartRequest(req, 0xD9)
-				Expect(decodeErr).NotTo(HaveOccurred())
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       newTrackingBody(responseBytes),
-				}, nil
+				defer req.Body.Close()
+				transportCalls++
+				return okJSONResponse("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
+					ResponsePacket: protos.ResponsePacket{ServerTimeTicks: 4242},
+				}), nil
 			}),
 		}
 
@@ -58,9 +54,11 @@ var _ = Describe("Client configuration", func() {
 		var resp protos.ArenaDailyRewardResponse
 		_, err = client.Do(req, &resp)
 		Expect(err).NotTo(HaveOccurred())
+		Expect(transportCalls).To(Equal(1))
+		Expect(afterSerializer.serialized).To(HaveLen(1))
 
 		var sent protos.ArenaDailyRewardRequest
-		Expect(json.Unmarshal(captured.PayloadJSON, &sent)).To(Succeed())
+		Expect(json.Unmarshal(afterSerializer.serialized[0], &sent)).To(Succeed())
 		Expect(sent.Protocol).To(Equal(protos.Protocol_Arena_DailyReward))
 		Expect(resp.ServerTimeTicks).To(Equal(int64(4242)))
 		Expect(beforeSerializer.serializeCalls.Load()).To(Equal(int32(0)))
@@ -69,30 +67,58 @@ var _ = Describe("Client configuration", func() {
 		Expect(afterSerializer.deserializeCalls.Load()).To(Equal(int32(2)))
 	})
 
-	It("applies XorEncryptionKey changes made after WithServer to subsequent requests", func() {
+	It("encodes the outer protocol and applies XorEncryptionKey changes made after WithServer", func() {
 		const customXorKey byte = 0x5A
-		var captured capturedRequest
+		var mxPacket []byte
 		httpClient := &http.Client{
 			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-				var decodeErr error
-				captured, decodeErr = decodeMultipartRequest(req, customXorKey)
-				Expect(decodeErr).NotTo(HaveOccurred())
-				responseBytes, marshalErr := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{})
-				Expect(marshalErr).NotTo(HaveOccurred())
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       newTrackingBody(responseBytes),
-				}, nil
+				defer req.Body.Close()
+
+				file, _, err := req.FormFile("mx")
+				Expect(err).NotTo(HaveOccurred())
+				mxPacket, err = io.ReadAll(file)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(file.Close()).To(Succeed())
+
+				return okJSONResponse("Arena_DailyReward", &protos.ArenaDailyRewardResponse{}), nil
 			}),
 		}
 
 		client := arona.NewClient(nil, httpClient).WithServer(arona.ServerTaiwan)
 		client.XorEncryptionKey = customXorKey
 
-		_, err := client.Arena.DailyReward(context.Background(), newTestSession(1002, 1))
+		const initialRequestCount int64 = 1
+		session := newTestSession(1002, initialRequestCount)
+		_, err := client.Arena.DailyReward(context.Background(), session)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(captured.PayloadJSON).NotTo(BeEmpty())
+
+		Expect(len(mxPacket)).To(BeNumerically(">=", 10))
+		checksum := binary.LittleEndian.Uint32(mxPacket[:4])
+
+		expectedReq := &protos.ArenaDailyRewardRequest{}
+		expectedReq.Protocol = protos.Protocol_Arena_DailyReward
+		expectedReq.SessionKey = session.SessionKey
+		expectedReq.AccountId = session.AccountServerId
+		expectedReq.Hash = initialRequestCount | (int64(protos.Protocol_Arena_DailyReward) << 32)
+
+		expectedProcessor := &arona.Processor{
+			XorKey:         customXorKey,
+			JSONSerializer: &arona.DefaultJSONSerializer{},
+		}
+		expectedPayload, err := expectedProcessor.Process(
+			arona.ArenaDailyRewardRequestWrapper{ArenaDailyRewardRequest: expectedReq},
+			session,
+			false,
+		)
+		Expect(err).NotTo(HaveOccurred())
+
+		expectedPacket := expectedProcessor.BuildPacket(
+			expectedPayload,
+			checksum,
+			encoder.Encode(protos.Protocol_Arena_DailyReward, checksum),
+			session,
+		)
+		Expect(mxPacket).To(Equal(expectedPacket))
 	})
 
 	It("preserves custom configuration and isolates original client across WithServer", func() {
@@ -100,15 +126,10 @@ var _ = Describe("Client configuration", func() {
 		var seenAgents []string
 		httpClient := &http.Client{
 			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
 				seenHosts = append(seenHosts, req.URL.Host)
 				seenAgents = append(seenAgents, req.Header.Get("User-Agent"))
-				responseBytes, marshalErr := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{})
-				Expect(marshalErr).NotTo(HaveOccurred())
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       newTrackingBody(responseBytes),
-				}, nil
+				return okJSONResponse("Arena_DailyReward", &protos.ArenaDailyRewardResponse{}), nil
 			}),
 		}
 
@@ -142,18 +163,13 @@ var _ = Describe("Client configuration", func() {
 		var seenHosts []string
 		httpClient := &http.Client{
 			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
 				seenHosts = append(seenHosts, req.URL.Host)
-				responseBytes, marshalErr := marshalResponseData("Cafe_Get", &protos.CafeGetInfoResponse{
+				return okJSONResponse("Cafe_Get", &protos.CafeGetInfoResponse{
 					CafeDBs: []*protos.CafeDB{
 						{CafeDBId: 11, CafeRank: 8},
 					},
-				})
-				Expect(marshalErr).NotTo(HaveOccurred())
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       newTrackingBody(responseBytes),
-				}, nil
+				}), nil
 			}),
 		}
 
@@ -182,14 +198,15 @@ var _ = Describe("Client configuration", func() {
 		transportCalls := 0
 
 		injected := &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
+			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
 				transportCalls++
 				header := make(http.Header)
 				header.Set("Location", "https://example.invalid/redirected")
 				return &http.Response{
 					StatusCode: http.StatusFound,
 					Header:     header,
-					Body:       newTrackingBody(nil),
+					Body:       http.NoBody,
 				}, nil
 			}),
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
@@ -221,8 +238,10 @@ var _ = Describe("Client configuration", func() {
 			N: new(big.Int).Lsh(big.NewInt(1), 2047),
 			E: 65537,
 		}
+		serializer := &recordingJSONSerializer{}
 		client := arona.NewClient(pubKey, nil).WithServer(arona.ServerTaiwan)
 		client.UserAgent = "DefaultAgent/2.0"
+		client.JSONSerializer = serializer
 
 		// Gateway request without session keeps caller's WithHash(0) and targets GatewayURL.
 		gatewayReq, err := client.R().
@@ -243,10 +262,9 @@ var _ = Describe("Client configuration", func() {
 		Expect(gatewayReq.Header.Get("Ks")).To(Equal("2048"))
 		Expect(gatewayReq.Header.Get("Accept-Encoding")).To(Equal("identity"))
 
-		gatewayDecoded, err := decodeMultipartRequest(gatewayReq.Request, 0xD9)
-		Expect(err).NotTo(HaveOccurred())
+		Expect(serializer.serialized).To(HaveLen(1))
 		var gatewaySent protos.QueuingGetTicketRequest
-		Expect(json.Unmarshal(gatewayDecoded.PayloadJSON, &gatewaySent)).To(Succeed())
+		Expect(json.Unmarshal(serializer.serialized[0], &gatewaySent)).To(Succeed())
 		Expect(gatewaySent.Hash).To(Equal(int64(0)))
 
 		// Game request with session applies withSessionKey after caller opts without aliasing caller slice,
@@ -281,10 +299,9 @@ var _ = Describe("Client configuration", func() {
 		Expect(gameReq.Header.Get("Accept-Encoding")).To(Equal("gzip"))
 		Expect(gameReq.Header.Get("X-Custom")).To(Equal("custom-value"))
 
-		gameDecoded, err := decodeMultipartRequest(gameReq.Request, 0xD9)
-		Expect(err).NotTo(HaveOccurred())
+		Expect(serializer.serialized).To(HaveLen(2))
 		var gameSent protos.ArenaDailyRewardRequest
-		Expect(json.Unmarshal(gameDecoded.PayloadJSON, &gameSent)).To(Succeed())
+		Expect(json.Unmarshal(serializer.serialized[1], &gameSent)).To(Succeed())
 		expectedHash := int64(9) | (int64(protos.Protocol_Arena_DailyReward) << 32)
 		Expect(gameSent.Hash).To(Equal(expectedHash))
 		Expect(gameSent.AccountId).To(Equal(int64(1006)))

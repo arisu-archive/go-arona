@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/arisu-archive/arona-flatbuffers/go/flatdata"
@@ -13,58 +12,34 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	encoder "github.com/arisu-archive/protocol-encoder-go/v2/pkg/encoder/arona"
-
 	"github.com/arisu-archive/go-arona/arona"
 )
 
-type failingJSONSerializer struct {
-	base         arona.DefaultJSONSerializer
-	serializeErr error
-}
-
-func (s *failingJSONSerializer) Serialize(v any, indent string) ([]byte, error) {
-	if s.serializeErr != nil {
-		return nil, s.serializeErr
-	}
-	return s.base.Serialize(v, indent)
-}
-
-func (s *failingJSONSerializer) Deserialize(data []byte, v any) error {
-	return s.base.Deserialize(data, v)
-}
-
-func (s *failingJSONSerializer) DeserializeReader(r io.Reader, v any) error {
-	return s.base.DeserializeReader(r, v)
+func ptr[T any](v T) *T {
+	return &v
 }
 
 var _ = Describe("Service regressions", func() {
 	Describe("Shop.BuyMerchandise", func() {
 		It("sends Shop_BuyMerchandise (10000) once with merchandise fields and decodes the response", func() {
-			var captured []capturedRequest
+			serializer := &recordingJSONSerializer{}
+			transportCalls := 0
 			httpClient := &http.Client{
 				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-					decoded, err := decodeMultipartRequest(req, 0xD9)
-					Expect(err).NotTo(HaveOccurred())
-					captured = append(captured, decoded)
-
-					responseBytes, err := marshalResponseData("Shop_BuyMerchandise", &protos.ShopBuyMerchandiseResponse{
+					defer req.Body.Close()
+					transportCalls++
+					return okJSONResponse("Shop_BuyMerchandise", &protos.ShopBuyMerchandiseResponse{
 						ShopProductDB: &protos.ShopProductDB{
 							EventContentId: 901,
 							ShopExcelId:    42,
 							PurchaseCount:  3,
 						},
-					})
-					Expect(err).NotTo(HaveOccurred())
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Header:     make(http.Header),
-						Body:       newTrackingBody(responseBytes),
-					}, nil
+					}), nil
 				}),
 			}
 
 			client := arona.NewClient(nil, httpClient).WithServer(arona.ServerTaiwan)
+			client.JSONSerializer = serializer
 			resp, err := client.Shop.BuyMerchandise(
 				context.Background(),
 				newTestSession(3001, 1),
@@ -76,15 +51,13 @@ var _ = Describe("Service regressions", func() {
 				},
 			)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(captured).To(HaveLen(1))
-
-			wire := captured[0]
-			Expect(wire.EncodedProtocol).To(Equal(encoder.Encode(protos.Protocol_Shop_BuyMerchandise, wire.Checksum)))
-			Expect(wire.EncodedProtocol).NotTo(Equal(encoder.Encode(protos.Protocol_Cafe_SummonCharacterTicketUse, wire.Checksum)))
+			Expect(transportCalls).To(Equal(1))
+			Expect(serializer.serialized).To(HaveLen(1))
 
 			var sent protos.ShopBuyMerchandiseRequest
-			Expect(json.Unmarshal(wire.PayloadJSON, &sent)).To(Succeed())
+			Expect(json.Unmarshal(serializer.serialized[0], &sent)).To(Succeed())
 			Expect(sent.Protocol).To(Equal(protos.Protocol_Shop_BuyMerchandise))
+			Expect(sent.Protocol).NotTo(Equal(protos.Protocol_Cafe_SummonCharacterTicketUse))
 			Expect(sent.IsRefreshGoods).To(BeTrue())
 			Expect(sent.ShopUniqueId).To(Equal(int64(42)))
 			Expect(sent.GoodsId).To(Equal(int64(777)))
@@ -98,40 +71,32 @@ var _ = Describe("Service regressions", func() {
 		})
 
 		It("keeps Cafe.SummonByTicket on Cafe_SummonCharacterTicketUse (20020) as a control", func() {
-			var captured []capturedRequest
+			serializer := &recordingJSONSerializer{}
+			transportCalls := 0
 			httpClient := &http.Client{
 				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-					decoded, err := decodeMultipartRequest(req, 0xD9)
-					Expect(err).NotTo(HaveOccurred())
-					captured = append(captured, decoded)
-
-					responseBytes, err := marshalResponseData("Cafe_SummonCharacterTicketUse", &protos.CafeSummonCharacterTicketUseResponse{
+					defer req.Body.Close()
+					transportCalls++
+					return okJSONResponse("Cafe_SummonCharacterTicketUse", &protos.CafeSummonCharacterTicketUseResponse{
 						CafeDB: &protos.CafeDB{
 							CafeDBId: 55,
 							CafeRank: 9,
 						},
-					})
-					Expect(err).NotTo(HaveOccurred())
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Header:     make(http.Header),
-						Body:       newTrackingBody(responseBytes),
-					}, nil
+					}), nil
 				}),
 			}
 
 			client := arona.NewClient(nil, httpClient).WithServer(arona.ServerTaiwan)
+			client.JSONSerializer = serializer
 			resp, err := client.Cafe.SummonByTicket(context.Background(), newTestSession(3005, 1), 55, 888)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(captured).To(HaveLen(1))
-
-			wire := captured[0]
-			Expect(wire.EncodedProtocol).To(Equal(encoder.Encode(protos.Protocol_Cafe_SummonCharacterTicketUse, wire.Checksum)))
-			Expect(wire.EncodedProtocol).NotTo(Equal(encoder.Encode(protos.Protocol_Shop_BuyMerchandise, wire.Checksum)))
+			Expect(transportCalls).To(Equal(1))
+			Expect(serializer.serialized).To(HaveLen(1))
 
 			var sent protos.CafeSummonCharacterTicketUseRequest
-			Expect(json.Unmarshal(wire.PayloadJSON, &sent)).To(Succeed())
+			Expect(json.Unmarshal(serializer.serialized[0], &sent)).To(Succeed())
 			Expect(sent.Protocol).To(Equal(protos.Protocol_Cafe_SummonCharacterTicketUse))
+			Expect(sent.Protocol).NotTo(Equal(protos.Protocol_Shop_BuyMerchandise))
 			Expect(sent.CafeDBId).To(Equal(int64(55)))
 			Expect(sent.CharacterServerId).To(Equal(int64(888)))
 
@@ -144,24 +109,18 @@ var _ = Describe("Service regressions", func() {
 
 	Describe("EliminateRaid opponent search", func() {
 		It("applies Search options in order after WithBossGroup before serialization and isolates builder reuse", func() {
-			var captured []capturedRequest
+			serializer := &recordingJSONSerializer{}
+			transportCalls := 0
 			httpClient := &http.Client{
 				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-					decoded, err := decodeMultipartRequest(req, 0xD9)
-					Expect(err).NotTo(HaveOccurred())
-					captured = append(captured, decoded)
-
-					responseBytes, err := marshalResponseData("EliminateRaid_OpponentList", &protos.EliminateRaidOpponentListResponse{})
-					Expect(err).NotTo(HaveOccurred())
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Header:     make(http.Header),
-						Body:       newTrackingBody(responseBytes),
-					}, nil
+					defer req.Body.Close()
+					transportCalls++
+					return okJSONResponse("EliminateRaid_OpponentList", &protos.EliminateRaidOpponentListResponse{}), nil
 				}),
 			}
 
 			client := arona.NewClient(nil, httpClient).WithServer(arona.ServerTaiwan)
+			client.JSONSerializer = serializer
 			session := newTestSession(3002, 1)
 
 			base := client.EliminateRaid.WithOpponentRank(15)
@@ -186,7 +145,7 @@ var _ = Describe("Service regressions", func() {
 					opt2Calls++
 					Expect(r.BossGroupIndex).NotTo(BeNil())
 					observedGroups = append(observedGroups, *r.BossGroupIndex)
-					r.BossGroupIndex = int32Ptr(3)
+					r.BossGroupIndex = ptr(int32(3))
 					r.IsFirstRequest = true
 				},
 			)
@@ -209,36 +168,37 @@ var _ = Describe("Service regressions", func() {
 			_, err = client.EliminateRaid.WithOpponentRank(120).WithBossGroup(7).Search(context.Background(), session)
 			Expect(err).NotTo(HaveOccurred())
 
-			Expect(captured).To(HaveLen(4))
+			Expect(transportCalls).To(Equal(4))
+			Expect(serializer.serialized).To(HaveLen(4))
 
 			var first, second, third, fourth protos.EliminateRaidOpponentListRequest
-			Expect(json.Unmarshal(captured[0].PayloadJSON, &first)).To(Succeed())
-			Expect(json.Unmarshal(captured[1].PayloadJSON, &second)).To(Succeed())
-			Expect(json.Unmarshal(captured[2].PayloadJSON, &third)).To(Succeed())
-			Expect(json.Unmarshal(captured[3].PayloadJSON, &fourth)).To(Succeed())
+			Expect(json.Unmarshal(serializer.serialized[0], &first)).To(Succeed())
+			Expect(json.Unmarshal(serializer.serialized[1], &second)).To(Succeed())
+			Expect(json.Unmarshal(serializer.serialized[2], &third)).To(Succeed())
+			Expect(json.Unmarshal(serializer.serialized[3], &fourth)).To(Succeed())
 
 			Expect(first.Protocol).To(Equal(protos.Protocol_EliminateRaid_OpponentList))
 			Expect(first.SearchType).To(Equal(flatdata.RankingSearchTypeRank))
-			Expect(first.Rank).To(Equal(int64Ptr(25)))
-			Expect(first.BossGroupIndex).To(Equal(int32Ptr(3)))
+			Expect(first.Rank).To(Equal(ptr(int64(25))))
+			Expect(first.BossGroupIndex).To(Equal(ptr(int32(3))))
 			Expect(first.IsUpper).To(BeTrue())
 			Expect(first.IsFirstRequest).To(BeTrue())
 
 			Expect(second.SearchType).To(Equal(flatdata.RankingSearchTypeRank))
-			Expect(second.Rank).To(Equal(int64Ptr(15)))
-			Expect(second.BossGroupIndex).To(Equal(int32Ptr(1)))
+			Expect(second.Rank).To(Equal(ptr(int64(15))))
+			Expect(second.BossGroupIndex).To(Equal(ptr(int32(1))))
 			Expect(second.IsUpper).To(BeFalse())
 			Expect(second.IsFirstRequest).To(BeFalse())
 
 			Expect(third.SearchType).To(Equal(flatdata.RankingSearchTypeRank))
-			Expect(third.Rank).To(Equal(int64Ptr(120)))
-			Expect(third.BossGroupIndex).To(Equal(int32Ptr(7)))
+			Expect(third.Rank).To(Equal(ptr(int64(120))))
+			Expect(third.BossGroupIndex).To(Equal(ptr(int32(7))))
 			Expect(third.IsUpper).To(BeFalse())
 			Expect(third.IsFirstRequest).To(BeFalse())
 
 			Expect(fourth.SearchType).To(Equal(flatdata.RankingSearchTypeRank))
-			Expect(fourth.Rank).To(Equal(int64Ptr(120)))
-			Expect(fourth.BossGroupIndex).To(Equal(int32Ptr(7)))
+			Expect(fourth.Rank).To(Equal(ptr(int64(120))))
+			Expect(fourth.BossGroupIndex).To(Equal(ptr(int32(7))))
 			Expect(fourth.IsUpper).To(BeFalse())
 			Expect(fourth.IsFirstRequest).To(BeFalse())
 		})
@@ -263,24 +223,18 @@ var _ = Describe("Service regressions", func() {
 		})
 
 		It("isolates Score pointer mutations when reusing WithOpponentScore builder", func() {
-			var captured []capturedRequest
+			serializer := &recordingJSONSerializer{}
+			transportCalls := 0
 			httpClient := &http.Client{
 				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-					decoded, err := decodeMultipartRequest(req, 0xD9)
-					Expect(err).NotTo(HaveOccurred())
-					captured = append(captured, decoded)
-
-					responseBytes, err := marshalResponseData("EliminateRaid_OpponentList", &protos.EliminateRaidOpponentListResponse{})
-					Expect(err).NotTo(HaveOccurred())
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Header:     make(http.Header),
-						Body:       newTrackingBody(responseBytes),
-					}, nil
+					defer req.Body.Close()
+					transportCalls++
+					return okJSONResponse("EliminateRaid_OpponentList", &protos.EliminateRaidOpponentListResponse{}), nil
 				}),
 			}
 
 			client := arona.NewClient(nil, httpClient).WithServer(arona.ServerTaiwan)
+			client.JSONSerializer = serializer
 			session := newTestSession(3003, 1)
 			builder := client.EliminateRaid.WithOpponentScore(1000)
 
@@ -293,40 +247,35 @@ var _ = Describe("Service regressions", func() {
 			_, err = builder.Search(context.Background(), session)
 			Expect(err).NotTo(HaveOccurred())
 
-			Expect(captured).To(HaveLen(2))
+			Expect(transportCalls).To(Equal(2))
+			Expect(serializer.serialized).To(HaveLen(2))
 			var first, second protos.EliminateRaidOpponentListRequest
-			Expect(json.Unmarshal(captured[0].PayloadJSON, &first)).To(Succeed())
-			Expect(json.Unmarshal(captured[1].PayloadJSON, &second)).To(Succeed())
+			Expect(json.Unmarshal(serializer.serialized[0], &first)).To(Succeed())
+			Expect(json.Unmarshal(serializer.serialized[1], &second)).To(Succeed())
 
 			Expect(first.SearchType).To(Equal(flatdata.RankingSearchTypeScore))
-			Expect(first.Score).To(Equal(int64Ptr(2500)))
+			Expect(first.Score).To(Equal(ptr(int64(2500))))
 			Expect(second.SearchType).To(Equal(flatdata.RankingSearchTypeScore))
-			Expect(second.Score).To(Equal(int64Ptr(1000)))
+			Expect(second.Score).To(Equal(ptr(int64(1000))))
 		})
 
 		It("applies options before serialization and populates the passed payload on direct GetOpponents", func() {
-			var captured []capturedRequest
+			serializer := &recordingJSONSerializer{}
+			transportCalls := 0
 			httpClient := &http.Client{
 				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-					decoded, err := decodeMultipartRequest(req, 0xD9)
-					Expect(err).NotTo(HaveOccurred())
-					captured = append(captured, decoded)
-
-					responseBytes, err := marshalResponseData("EliminateRaid_OpponentList", &protos.EliminateRaidOpponentListResponse{})
-					Expect(err).NotTo(HaveOccurred())
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Header:     make(http.Header),
-						Body:       newTrackingBody(responseBytes),
-					}, nil
+					defer req.Body.Close()
+					transportCalls++
+					return okJSONResponse("EliminateRaid_OpponentList", &protos.EliminateRaidOpponentListResponse{}), nil
 				}),
 			}
 
 			client := arona.NewClient(nil, httpClient).WithServer(arona.ServerTaiwan)
+			client.JSONSerializer = serializer
 			payload := arona.EliminateRaidOpponentListRequestWrapper{
 				EliminateRaidOpponentListRequest: &protos.EliminateRaidOpponentListRequest{
 					SearchType: flatdata.RankingSearchTypeRank,
-					Rank:       int64Ptr(50),
+					Rank:       ptr(int64(50)),
 				},
 			}
 
@@ -335,22 +284,23 @@ var _ = Describe("Service regressions", func() {
 				newTestSession(3004, 1),
 				payload,
 				func(r *protos.EliminateRaidOpponentListRequest) {
-					r.BossGroupIndex = int32Ptr(2)
+					r.BossGroupIndex = ptr(int32(2))
 					r.IsUpper = true
 				},
 			)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(captured).To(HaveLen(1))
+			Expect(transportCalls).To(Equal(1))
+			Expect(serializer.serialized).To(HaveLen(1))
 
-			// Verify wire bytes captured at serialization time have the option mutations.
+			// Verify JSON snapshot captured at serialization time has the option mutations.
 			var sent protos.EliminateRaidOpponentListRequest
-			Expect(json.Unmarshal(captured[0].PayloadJSON, &sent)).To(Succeed())
-			Expect(sent.Rank).To(Equal(int64Ptr(50)))
-			Expect(sent.BossGroupIndex).To(Equal(int32Ptr(2)))
+			Expect(json.Unmarshal(serializer.serialized[0], &sent)).To(Succeed())
+			Expect(sent.Rank).To(Equal(ptr(int64(50))))
+			Expect(sent.BossGroupIndex).To(Equal(ptr(int32(2))))
 			Expect(sent.IsUpper).To(BeTrue())
 
 			// Direct GetOpponents retains populating the passed payload object.
-			Expect(payload.BossGroupIndex).To(Equal(int32Ptr(2)))
+			Expect(payload.BossGroupIndex).To(Equal(ptr(int32(2))))
 			Expect(payload.IsUpper).To(BeTrue())
 		})
 	})
@@ -663,8 +613,8 @@ var _ = Describe("Game service operations", func() {
 				Expect(json.Unmarshal(payloadJSON, &req)).To(Succeed())
 				assertEnvelope(req.RequestPacket, protos.Protocol_EliminateRaid_OpponentList, session)
 				Expect(req.SearchType).To(Equal(flatdata.RankingSearchTypeRank))
-				Expect(req.Rank).To(Equal(int64Ptr(40)))
-				Expect(req.BossGroupIndex).To(Equal(int32Ptr(2)))
+				Expect(req.Rank).To(Equal(ptr(int64(40))))
+				Expect(req.BossGroupIndex).To(Equal(ptr(int32(2))))
 				Expect(req.IsUpper).To(BeTrue())
 			},
 		},
@@ -723,7 +673,7 @@ var _ = Describe("Game service operations", func() {
 			wantProtocol: protos.Protocol_EliminateRaid_RankingIndex,
 			responsePacket: &protos.EliminateRaidRankingIndexResponse{
 				RankBrackets: []*protos.RaidRankBracket{
-					{Difficulty: flatdata.DifficultyInsane, BossGroupIndex: int32Ptr(2), RankCount: 1000},
+					{Difficulty: flatdata.DifficultyInsane, BossGroupIndex: ptr(int32(2)), RankCount: 1000},
 				},
 			},
 			call: func(ctx context.Context, client *arona.Client, session *arona.UserSession) error {
@@ -733,7 +683,7 @@ var _ = Describe("Game service operations", func() {
 				}
 				Expect(resp.RankBrackets).To(HaveLen(1))
 				Expect(resp.RankBrackets[0].Difficulty).To(Equal(flatdata.DifficultyInsane))
-				Expect(resp.RankBrackets[0].BossGroupIndex).To(Equal(int32Ptr(2)))
+				Expect(resp.RankBrackets[0].BossGroupIndex).To(Equal(ptr(int32(2))))
 				Expect(resp.RankBrackets[0].RankCount).To(Equal(int64(1000)))
 				return nil
 			},
@@ -848,7 +798,7 @@ var _ = Describe("Game service operations", func() {
 				Expect(json.Unmarshal(payloadJSON, &req)).To(Succeed())
 				assertEnvelope(req.RequestPacket, protos.Protocol_Raid_OpponentList, session)
 				Expect(req.SearchType).To(Equal(flatdata.RankingSearchTypeRank))
-				Expect(req.Rank).To(Equal(int64Ptr(5)))
+				Expect(req.Rank).To(Equal(ptr(int64(5))))
 			},
 		},
 		{
@@ -873,7 +823,7 @@ var _ = Describe("Game service operations", func() {
 				Expect(json.Unmarshal(payloadJSON, &req)).To(Succeed())
 				assertEnvelope(req.RequestPacket, protos.Protocol_Raid_OpponentList, session)
 				Expect(req.SearchType).To(Equal(flatdata.RankingSearchTypeScore))
-				Expect(req.Score).To(Equal(int64Ptr(39000000)))
+				Expect(req.Score).To(Equal(ptr(int64(39000000))))
 			},
 		},
 		{
@@ -991,44 +941,32 @@ var _ = Describe("Game service operations", func() {
 			By(tc.name)
 			distinctProtocols[tc.wantProtocol] = struct{}{}
 
-			var captured []capturedRequest
+			serializer := &recordingJSONSerializer{}
+			transportCalls := 0
 			var seenHosts []string
-			var rawBodies []*trackingBody
 
 			httpClient := &http.Client{
 				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					defer req.Body.Close()
 					Expect(req.Context().Value(ctxKey{})).To(Equal(tc.name), "operation %s context", tc.name)
+					transportCalls++
 					seenHosts = append(seenHosts, req.URL.Host)
-					decoded, err := decodeMultipartRequest(req, 0xD9)
-					Expect(err).NotTo(HaveOccurred(), "operation %s", tc.name)
-					captured = append(captured, decoded)
-
-					responseBytes, err := marshalResponseData(tc.wantProtocol.String(), tc.responsePacket)
-					Expect(err).NotTo(HaveOccurred(), "operation %s", tc.name)
-					body := newTrackingBody(responseBytes)
-					rawBodies = append(rawBodies, body)
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Header:     make(http.Header),
-						Body:       body,
-					}, nil
+					return okJSONResponse(tc.wantProtocol.String(), tc.responsePacket), nil
 				}),
 			}
 
 			client := arona.NewClient(nil, httpClient).WithServer(arona.ServerTaiwan)
+			client.JSONSerializer = serializer
 			session := newTestSession(4000+int64(i), initialRequestCount)
 			ctx := context.WithValue(context.Background(), ctxKey{}, tc.name)
 
 			Expect(tc.call(ctx, client, session)).To(Succeed(), "operation %s", tc.name)
-			Expect(captured).To(HaveLen(1), "operation %s should send exactly once", tc.name)
+			Expect(transportCalls).To(Equal(1), "operation %s should send exactly once", tc.name)
+			Expect(serializer.serialized).To(HaveLen(1), "operation %s should serialize once", tc.name)
 			Expect(seenHosts).To(Equal([]string{client.GameURL.Host}), "operation %s host", tc.name)
-			Expect(rawBodies).To(HaveLen(1))
-			Expect(rawBodies[0].CloseCount()).To(Equal(int32(1)), "operation %s raw body close", tc.name)
 			Expect(session.RequestCount).To(Equal(initialRequestCount+1), "operation %s request count", tc.name)
 
-			wire := captured[0]
-			Expect(wire.EncodedProtocol).To(Equal(encoder.Encode(tc.wantProtocol, wire.Checksum)), "operation %s encoded protocol", tc.name)
-			tc.assertRequest(wire.PayloadJSON, session)
+			tc.assertRequest(serializer.serialized[0], session)
 		}
 
 		Expect(distinctProtocols).To(HaveLen(21))
@@ -1047,7 +985,7 @@ var _ = Describe("Game service error handling", func() {
 		}
 
 		client := arona.NewClient(nil, httpClient).WithServer(arona.ServerTaiwan)
-		client.JSONSerializer = &failingJSONSerializer{serializeErr: serializeErr}
+		client.JSONSerializer = &recordingJSONSerializer{serializeErr: serializeErr}
 		session := newTestSession(5001, 20)
 
 		interactResp, interactErr := client.Cafe.Interact(context.Background(), session, 1, 2)
@@ -1131,18 +1069,13 @@ var _ = Describe("Game service error handling", func() {
 			By(tc.name)
 			transportCalls := 0
 			httpClient := &http.Client{
-				Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
+				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					defer req.Body.Close()
 					transportCalls++
-					responseBytes, err := marshalResponseData("Error", &protos.ErrorPacket{
+					return okJSONResponse("Error", &protos.ErrorPacket{
 						ErrorCode: tc.code,
 						Reason:    tc.reason,
-					})
-					Expect(err).NotTo(HaveOccurred())
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Header:     make(http.Header),
-						Body:       newTrackingBody(responseBytes),
-					}, nil
+					}), nil
 				}),
 			}
 

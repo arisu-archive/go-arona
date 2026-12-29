@@ -2,12 +2,15 @@ package arona_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
+	"sync/atomic"
 
 	"github.com/arisu-archive/arona-protos/protos"
 
@@ -30,26 +33,34 @@ var _ = Describe("HTTP response lifecycle", func() {
 		return req
 	}
 
-	It("closes the original body once on plain JSON responses and increments RequestCount", func() {
-		responseBytes, err := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
-			ResponsePacket: protos.ResponsePacket{ServerTimeTicks: 250},
-		})
-		Expect(err).NotTo(HaveOccurred())
-
-		rawBody := newTrackingBody(responseBytes)
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
+	newClientWithResponse := func(body io.ReadCloser, contentEncoding string) *arona.Client {
+		return arona.NewClient(nil, &http.Client{
+			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
+				header := make(http.Header)
+				if contentEncoding != "" {
+					header.Set("Content-Encoding", contentEncoding)
+				}
 				return &http.Response{
 					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       rawBody,
+					Header:     header,
+					Body:       body,
 				}, nil
 			}),
 		}).WithServer(arona.ServerTaiwan)
+	}
+
+	It("closes the original body once on plain JSON responses and increments RequestCount", func() {
+		responseBytes := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
+			ResponsePacket: protos.ResponsePacket{ServerTimeTicks: 250},
+		})
+
+		rawBody := newTrackingBody(responseBytes)
+		client := newClientWithResponse(rawBody, "")
 
 		session := newTestSession(2001, 5)
 		var out protos.ArenaDailyRewardResponse
-		_, err = client.Do(newGameRequest(client, session), &out)
+		_, err := client.Do(newGameRequest(client, session), &out)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(out.ServerTimeTicks).To(Equal(int64(250)))
 		Expect(rawBody.CloseCount()).To(Equal(int32(1)))
@@ -57,29 +68,15 @@ var _ = Describe("HTTP response lifecycle", func() {
 	})
 
 	It("closes the original body once on gzip responses and decodes payload", func() {
-		responseBytes, err := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
+		responseBytes := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
 			ResponsePacket: protos.ResponsePacket{ServerTimeTicks: 500},
 		})
-		Expect(err).NotTo(HaveOccurred())
-		compressed, err := gzipBytes(responseBytes)
-		Expect(err).NotTo(HaveOccurred())
-
-		rawBody := newTrackingBody(compressed)
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-				header := make(http.Header)
-				header.Set("Content-Encoding", "gzip")
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     header,
-					Body:       rawBody,
-				}, nil
-			}),
-		}).WithServer(arona.ServerTaiwan)
+		rawBody := newTrackingBody(gzipBytes(responseBytes))
+		client := newClientWithResponse(rawBody, "gzip")
 
 		session := newTestSession(2002, 10)
 		var out protos.ArenaDailyRewardResponse
-		_, err = client.Do(newGameRequest(client, session), &out)
+		_, err := client.Do(newGameRequest(client, session), &out)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(out.ServerTimeTicks).To(Equal(int64(500)))
 		Expect(rawBody.CloseCount()).To(Equal(int32(1)))
@@ -88,17 +85,7 @@ var _ = Describe("HTTP response lifecycle", func() {
 
 	It("closes the original body once and does not increment RequestCount on invalid gzip header", func() {
 		rawBody := newTrackingBody([]byte("not-a-gzip-stream"))
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-				header := make(http.Header)
-				header.Set("Content-Encoding", "gzip")
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     header,
-					Body:       rawBody,
-				}, nil
-			}),
-		}).WithServer(arona.ServerTaiwan)
+		client := newClientWithResponse(rawBody, "gzip")
 
 		session := newTestSession(2003, 7)
 		var out protos.ArenaDailyRewardResponse
@@ -109,35 +96,23 @@ var _ = Describe("HTTP response lifecycle", func() {
 	})
 
 	It("closes the original body once and still increments RequestCount when plain read fails after valid gzip header", func() {
-		responseBytes, err := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
+		responseBytes := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
 			ResponsePacket: protos.ResponsePacket{ServerTimeTicks: 700},
 		})
-		Expect(err).NotTo(HaveOccurred())
-		compressed, err := gzipBytes(responseBytes)
-		Expect(err).NotTo(HaveOccurred())
+		compressed := gzipBytes(responseBytes)
 
 		readErr := errors.New("stream interrupted after gzip header")
 		// Provide enough prefix bytes for gzip.NewReader to read the valid 10-byte gzip header,
 		// then fail mid-stream during io.ReadAll.
-		rawBody := newTrackingReaderBody(&errReader{
+		rawBody := &trackingBody{reader: &errReader{
 			prefix: compressed[:12],
 			err:    readErr,
-		})
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-				header := make(http.Header)
-				header.Set("Content-Encoding", "gzip")
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     header,
-					Body:       rawBody,
-				}, nil
-			}),
-		}).WithServer(arona.ServerTaiwan)
+		}}
+		client := newClientWithResponse(rawBody, "gzip")
 
 		session := newTestSession(2004, 12)
 		var out protos.ArenaDailyRewardResponse
-		_, err = client.Do(newGameRequest(client, session), &out)
+		_, err := client.Do(newGameRequest(client, session), &out)
 		Expect(errors.Is(err, readErr)).To(BeTrue(), "expected read error, got %v", err)
 		Expect(rawBody.CloseCount()).To(Equal(int32(1)))
 		Expect(session.RequestCount).To(Equal(int64(13)))
@@ -147,30 +122,18 @@ var _ = Describe("HTTP response lifecycle", func() {
 		aesKey := []byte("0123456789abcdef")
 		aesIV := []byte("fedcba9876543210")
 
-		responseBytes, err := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
+		responseBytes := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
 			ResponsePacket: protos.ResponsePacket{ServerTimeTicks: 999},
 		})
-		Expect(err).NotTo(HaveOccurred())
-		encodedBody, err := encryptResponseBody(responseBytes, aesKey, aesIV)
-		Expect(err).NotTo(HaveOccurred())
-
-		rawBody := newTrackingBody(encodedBody)
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       rawBody,
-				}, nil
-			}),
-		}).WithServer(arona.ServerTaiwan)
+		rawBody := newTrackingBody(encryptResponseBody(responseBytes, aesKey, aesIV))
+		client := newClientWithResponse(rawBody, "")
 
 		session := newTestSession(2005, 20)
 		session.ClientKeyBundle = arona.AESKeyBundle{Key: aesKey, IV: aesIV}
 		session.ServerKeyBundle = arona.AESKeyBundle{Key: []byte("server-key"), IV: []byte("server-iv")}
 
 		var out protos.ArenaDailyRewardResponse
-		_, err = client.Do(newGameRequest(client, session), &out)
+		_, err := client.Do(newGameRequest(client, session), &out)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(out.ServerTimeTicks).To(Equal(int64(999)))
 		Expect(rawBody.CloseCount()).To(Equal(int32(1)))
@@ -181,34 +144,19 @@ var _ = Describe("HTTP response lifecycle", func() {
 		aesKey := []byte("0123456789abcdef")
 		aesIV := []byte("fedcba9876543210")
 
-		responseBytes, err := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
+		responseBytes := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
 			ResponsePacket: protos.ResponsePacket{ServerTimeTicks: 1234},
 		})
-		Expect(err).NotTo(HaveOccurred())
-		encodedBody, err := encryptResponseBody(responseBytes, aesKey, aesIV)
-		Expect(err).NotTo(HaveOccurred())
-		compressed, err := gzipBytes(encodedBody)
-		Expect(err).NotTo(HaveOccurred())
-
-		rawBody := newTrackingBody(compressed)
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-				header := make(http.Header)
-				header.Set("Content-Encoding", "gzip")
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     header,
-					Body:       rawBody,
-				}, nil
-			}),
-		}).WithServer(arona.ServerTaiwan)
+		encodedBody := encryptResponseBody(responseBytes, aesKey, aesIV)
+		rawBody := newTrackingBody(gzipBytes(encodedBody))
+		client := newClientWithResponse(rawBody, "gzip")
 
 		session := newTestSession(2008, 50)
 		session.ClientKeyBundle = arona.AESKeyBundle{Key: aesKey, IV: aesIV}
 		session.ServerKeyBundle = arona.AESKeyBundle{Key: []byte("server-key"), IV: []byte("server-iv")}
 
 		var out protos.ArenaDailyRewardResponse
-		_, err = client.Do(newGameRequest(client, session), &out)
+		_, err := client.Do(newGameRequest(client, session), &out)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(out.ServerTimeTicks).To(Equal(int64(1234)))
 		Expect(rawBody.CloseCount()).To(Equal(int32(1)))
@@ -235,7 +183,7 @@ var _ = Describe("HTTP response lifecycle", func() {
 			{
 				name: "read error",
 				newBody: func() *trackingBody {
-					return newTrackingReaderBody(&errReader{err: readErr})
+					return &trackingBody{reader: &errReader{err: readErr}}
 				},
 			},
 			{
@@ -254,15 +202,7 @@ var _ = Describe("HTTP response lifecycle", func() {
 
 		for _, tc := range cases {
 			rawBody := tc.newBody()
-			client := arona.NewClient(nil, &http.Client{
-				Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Header:     make(http.Header),
-						Body:       rawBody,
-					}, nil
-				}),
-			}).WithServer(arona.ServerTaiwan)
+			client := newClientWithResponse(rawBody, "")
 
 			session := newTestSession(2006, 30)
 			session.ClientKeyBundle = arona.AESKeyBundle{Key: aesKey, IV: aesIV}
@@ -277,30 +217,16 @@ var _ = Describe("HTTP response lifecycle", func() {
 	})
 
 	It("closes the original body once on gzip API error responses and preserves InvalidSessionError", func() {
-		responseBytes, err := marshalResponseData("Error", &protos.ErrorPacket{
+		responseBytes := marshalResponseData("Error", &protos.ErrorPacket{
 			ErrorCode: protos.WebAPIErrorCode_InvalidSession,
 			Reason:    "session expired",
 		})
-		Expect(err).NotTo(HaveOccurred())
-		compressed, err := gzipBytes(responseBytes)
-		Expect(err).NotTo(HaveOccurred())
-
-		rawBody := newTrackingBody(compressed)
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-				header := make(http.Header)
-				header.Set("Content-Encoding", "gzip")
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     header,
-					Body:       rawBody,
-				}, nil
-			}),
-		}).WithServer(arona.ServerTaiwan)
+		rawBody := newTrackingBody(gzipBytes(responseBytes))
+		client := newClientWithResponse(rawBody, "gzip")
 
 		session := newTestSession(2007, 40)
 		var out protos.ArenaDailyRewardResponse
-		_, err = client.Do(newGameRequest(client, session), &out)
+		_, err := client.Do(newGameRequest(client, session), &out)
 		Expect(err).To(HaveOccurred())
 
 		var invalidSessionErr *arona.InvalidSessionError
@@ -312,16 +238,8 @@ var _ = Describe("HTTP response lifecycle", func() {
 
 	It("closes the original body once and increments RequestCount on plain read failure", func() {
 		readErr := errors.New("plain body read failed")
-		rawBody := newTrackingReaderBody(&errReader{err: readErr})
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       rawBody,
-				}, nil
-			}),
-		}).WithServer(arona.ServerTaiwan)
+		rawBody := &trackingBody{reader: &errReader{err: readErr}}
+		client := newClientWithResponse(rawBody, "")
 
 		session := newTestSession(2009, 60)
 		var out protos.ArenaDailyRewardResponse
@@ -332,26 +250,17 @@ var _ = Describe("HTTP response lifecycle", func() {
 	})
 
 	It("returns ErrWebAPIError without InvalidSessionError for non-session API errors and closes raw body once", func() {
-		responseBytes, err := marshalResponseData("Error", &protos.ErrorPacket{
+		responseBytes := marshalResponseData("Error", &protos.ErrorPacket{
 			ErrorCode: protos.WebAPIErrorCode_InternalServerError,
 			Reason:    "internal failure",
 		})
-		Expect(err).NotTo(HaveOccurred())
 
 		rawBody := newTrackingBody(responseBytes)
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       rawBody,
-				}, nil
-			}),
-		}).WithServer(arona.ServerTaiwan)
+		client := newClientWithResponse(rawBody, "")
 
 		session := newTestSession(2010, 70)
 		var out protos.ArenaDailyRewardResponse
-		_, err = client.Do(newGameRequest(client, session), &out)
+		_, err := client.Do(newGameRequest(client, session), &out)
 		Expect(err).To(HaveOccurred())
 
 		var invalidSessionErr *arona.InvalidSessionError
@@ -386,15 +295,7 @@ var _ = Describe("HTTP response lifecycle", func() {
 
 		for _, tc := range cases {
 			rawBody := newTrackingBody(tc.body)
-			client := arona.NewClient(nil, &http.Client{
-				Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Header:     make(http.Header),
-						Body:       rawBody,
-					}, nil
-				}),
-			}).WithServer(arona.ServerTaiwan)
+			client := newClientWithResponse(rawBody, "")
 
 			session := newTestSession(2011, 80)
 			var out protos.ArenaDailyRewardResponse
@@ -406,21 +307,12 @@ var _ = Describe("HTTP response lifecycle", func() {
 	})
 
 	It("keeps the original body closed once even when the caller also closes Response.Body", func() {
-		responseBytes, err := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
+		responseBytes := marshalResponseData("Arena_DailyReward", &protos.ArenaDailyRewardResponse{
 			ResponsePacket: protos.ResponsePacket{ServerTimeTicks: 321},
 		})
-		Expect(err).NotTo(HaveOccurred())
 
 		rawBody := newTrackingBody(responseBytes)
-		client := arona.NewClient(nil, &http.Client{
-			Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       rawBody,
-				}, nil
-			}),
-		}).WithServer(arona.ServerTaiwan)
+		client := newClientWithResponse(rawBody, "")
 
 		session := newTestSession(2012, 90)
 		var out protos.ArenaDailyRewardResponse
@@ -433,3 +325,67 @@ var _ = Describe("HTTP response lifecycle", func() {
 		Expect(session.RequestCount).To(Equal(int64(91)))
 	})
 })
+
+func encryptResponseBody(plaintext, key, iv []byte) []byte {
+	GinkgoHelper()
+
+	block, err := aes.NewCipher(key)
+	Expect(err).NotTo(HaveOccurred())
+
+	padLen := block.BlockSize() - len(plaintext)%block.BlockSize()
+	padded := append(append([]byte(nil), plaintext...), bytes.Repeat([]byte{byte(padLen)}, padLen)...)
+	ciphertext := make([]byte, len(padded))
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext, padded)
+	return []byte(base64.StdEncoding.EncodeToString(ciphertext))
+}
+
+func gzipBytes(data []byte) []byte {
+	GinkgoHelper()
+
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	_, err := gz.Write(data)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(gz.Close()).To(Succeed())
+	return buf.Bytes()
+}
+
+type trackingBody struct {
+	reader     io.Reader
+	closeCount atomic.Int32
+}
+
+func newTrackingBody(data []byte) *trackingBody {
+	return &trackingBody{reader: bytes.NewReader(data)}
+}
+
+func (b *trackingBody) Read(p []byte) (int, error) {
+	return b.reader.Read(p)
+}
+
+func (b *trackingBody) Close() error {
+	b.closeCount.Add(1)
+	return nil
+}
+
+func (b *trackingBody) CloseCount() int32 {
+	return b.closeCount.Load()
+}
+
+type errReader struct {
+	prefix []byte
+	err    error
+	sent   bool
+}
+
+func (r *errReader) Read(p []byte) (int, error) {
+	if !r.sent && len(r.prefix) > 0 {
+		n := copy(p, r.prefix)
+		r.prefix = r.prefix[n:]
+		if len(r.prefix) == 0 {
+			r.sent = true
+		}
+		return n, nil
+	}
+	return 0, r.err
+}
