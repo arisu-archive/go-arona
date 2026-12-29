@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.0.0](https://github.com/arisu-archive/go-arona/compare/v1.6.2...v2.0.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* Import github.com/arisu-archive/go-arona/v2/arona and reinstall the CLI from github.com/arisu-archive/go-arona/v2/cmd/arona. Review Shop.BuyMerchandise calls because they now send purchase requests. Pass EliminateRaid search options on each call and use errors.Is or errors.As for wrapped service errors.
+
+### Code Refactoring
+
+* move go-arona to the v2 module path ([#43](https://github.com/arisu-archive/go-arona/issues/43)) ([1927b2e](https://github.com/arisu-archive/go-arona/commit/1927b2e352b6c2025d7ee966fb27ab488b1e1e4a))
+* split the Arona client and centralize game requests ([#40](https://github.com/arisu-archive/go-arona/issues/40)) ([3b2bfe3](https://github.com/arisu-archive/go-arona/commit/3b2bfe35c02f5c41dfd222fb46aa132a067cf722))
+
+
+### Miscellaneous Chores
+
+* adopt go-foundation and keep Go 1.25 support ([#42](https://github.com/arisu-archive/go-arona/issues/42)) ([286efd8](https://github.com/arisu-archive/go-arona/commit/286efd85e46130421638b46608e52b83019f326a))
+
 ## [1.6.2](https://github.com/arisu-archive/go-arona/compare/v1.6.1...v1.6.2) (2026-12-13)
 
 
