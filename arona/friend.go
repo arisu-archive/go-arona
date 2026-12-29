@@ -2,7 +2,6 @@ package arona
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/arisu-archive/arona-flatbuffers/go/flatdata"
 	"github.com/arisu-archive/arona-protos/protos"
@@ -14,6 +13,10 @@ type FriendGetFriendDetailedInfoRequestWrapper struct {
 	*protos.FriendGetFriendDetailedInfoRequest
 }
 
+const friendGetDetailOp = gameOperation[FriendGetFriendDetailedInfoRequestWrapper, protos.FriendGetFriendDetailedInfoResponse](
+	protos.Protocol_Friend_GetFriendDetailedInfo,
+)
+
 func (w FriendGetFriendDetailedInfoRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
 }
@@ -24,21 +27,16 @@ func (s *FriendService) GetDetail(ctx context.Context, session *UserSession, acc
 			FriendAccountId: accountID,
 		},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Friend_GetFriendDetailedInfo, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create get friend detail request: %w", err)
-	}
-	result := new(protos.FriendGetFriendDetailedInfoResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("get friend detail request failed: %w", err)
-	}
-	return result, nil
+	return friendGetDetailOp.execute(ctx, s.client, session, param)
 }
 
 type FriendListByIdsRequestWrapper struct {
 	*protos.FriendListByIdsRequest
 }
+
+const friendListByIDsOp = gameOperation[FriendListByIdsRequestWrapper, protos.FriendListByIdsResponse](
+	protos.Protocol_Friend_ListByIds,
+)
 
 func (w FriendListByIdsRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -50,21 +48,16 @@ func (s *FriendService) BulkGet(ctx context.Context, session *UserSession, accou
 			TargetAccountIds: accountID,
 		},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Friend_ListByIds, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create get friend detail request: %w", err)
-	}
-	result := new(protos.FriendListByIdsResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("get friend detail request failed: %w", err)
-	}
-	return result, nil
+	return friendListByIDsOp.execute(ctx, s.client, session, param)
 }
 
 type FriendSearchRequestWrapper struct {
 	*protos.FriendSearchRequest
 }
+
+const friendSearchOp = gameOperation[FriendSearchRequestWrapper, protos.FriendSearchResponse](
+	protos.Protocol_Friend_Search,
+)
 
 func (w FriendSearchRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -95,18 +88,5 @@ func (b FriendSearchRequestBuilder) WithLevelOption(option flatdata.FriendSearch
 }
 
 func (b FriendSearchRequestBuilder) Execute(ctx context.Context, session *UserSession) (*protos.FriendSearchResponse, error) {
-	return b.service.submitSearch(ctx, session, b.payload)
-}
-
-func (s *FriendService) submitSearch(ctx context.Context, session *UserSession, w FriendSearchRequestWrapper) (*protos.FriendSearchResponse, error) {
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Friend_Search, w)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create friend search request: %w", err)
-	}
-	result := new(protos.FriendSearchResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("friend search request failed: %w", err)
-	}
-	return result, nil
+	return friendSearchOp.execute(ctx, b.service.client, session, b.payload)
 }

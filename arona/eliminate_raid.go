@@ -2,7 +2,6 @@ package arona
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/arisu-archive/arona-flatbuffers/go/flatdata"
 	"github.com/arisu-archive/arona-protos/protos"
@@ -13,6 +12,10 @@ type EliminateRaidService service
 type EliminateRaidOpponentListRequestWrapper struct {
 	*protos.EliminateRaidOpponentListRequest
 }
+
+const eliminateRaidOpponentListOp = gameOperation[EliminateRaidOpponentListRequestWrapper, protos.EliminateRaidOpponentListResponse](
+	protos.Protocol_EliminateRaid_OpponentList,
+)
 
 func (w EliminateRaidOpponentListRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -25,6 +28,34 @@ type EliminateRaidOpponentListRequestBuilder struct {
 	payload EliminateRaidOpponentListRequestWrapper
 }
 
+func cloneEliminateRaidOpponentListRequest(src *protos.EliminateRaidOpponentListRequest) *protos.EliminateRaidOpponentListRequest {
+	if src == nil {
+		return &protos.EliminateRaidOpponentListRequest{}
+	}
+	dst := *src
+	if src.Rank != nil {
+		v := *src.Rank
+		dst.Rank = &v
+	}
+	if src.Score != nil {
+		v := *src.Score
+		dst.Score = &v
+	}
+	if src.BossGroupIndex != nil {
+		v := *src.BossGroupIndex
+		dst.BossGroupIndex = &v
+	}
+	if src.ModifiedServerTime__DebugOnly != nil {
+		v := *src.ModifiedServerTime__DebugOnly
+		dst.ModifiedServerTime__DebugOnly = &v
+	}
+	if src.SessionKey != nil {
+		v := *src.SessionKey
+		dst.SessionKey = &v
+	}
+	return &dst
+}
+
 func (b EliminateRaidOpponentListRequestBuilder) WithBossGroup(bossGroup int32) EliminateRaidOpponentListRequestBuilder {
 	b.payload.BossGroupIndex = &bossGroup
 	return b
@@ -35,7 +66,10 @@ func (b EliminateRaidOpponentListRequestBuilder) Search(
 	session *UserSession,
 	opts ...EliminateRaidOpponentListOption,
 ) (*protos.EliminateRaidOpponentListResponse, error) {
-	return b.service.GetOpponents(ctx, session, b.payload, opts...)
+	cloned := EliminateRaidOpponentListRequestWrapper{
+		EliminateRaidOpponentListRequest: cloneEliminateRaidOpponentListRequest(b.payload.EliminateRaidOpponentListRequest),
+	}
+	return b.service.GetOpponents(ctx, session, cloned, opts...)
 }
 
 func (s *EliminateRaidService) WithOpponentRank(rank int64) EliminateRaidOpponentListRequestBuilder {
@@ -68,24 +102,19 @@ func (s *EliminateRaidService) GetOpponents(
 	payload EliminateRaidOpponentListRequestWrapper,
 	opts ...EliminateRaidOpponentListOption,
 ) (*protos.EliminateRaidOpponentListResponse, error) {
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_EliminateRaid_OpponentList, payload)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create eliminate raid opponent list request: %w", err)
-	}
 	for _, o := range opts {
 		o(payload.EliminateRaidOpponentListRequest)
 	}
-	result := new(protos.EliminateRaidOpponentListResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("eliminate raid opponent list request failed: %w", err)
-	}
-	return result, nil
+	return eliminateRaidOpponentListOp.execute(ctx, s.client, session, payload)
 }
 
 type EliminateRaidLobbyRequestWrapper struct {
 	*protos.EliminateRaidLobbyRequest
 }
+
+const eliminateRaidLobbyOp = gameOperation[EliminateRaidLobbyRequestWrapper, protos.EliminateRaidLobbyResponse](
+	protos.Protocol_EliminateRaid_Lobby,
+)
 
 func (w EliminateRaidLobbyRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -95,47 +124,37 @@ func (s *EliminateRaidService) GetLobby(ctx context.Context, session *UserSessio
 	param := EliminateRaidLobbyRequestWrapper{
 		EliminateRaidLobbyRequest: &protos.EliminateRaidLobbyRequest{},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_EliminateRaid_Lobby, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create eliminate raid lobby request: %w", err)
-	}
-	result := new(protos.EliminateRaidLobbyResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("eliminate raid lobby request failed: %w", err)
-	}
-	return result, nil
+	return eliminateRaidLobbyOp.execute(ctx, s.client, session, param)
 }
 
 type EliminateRaidGetBestTeamRequestWrapper struct {
 	*protos.EliminateRaidGetBestTeamRequest
 }
 
+const eliminateRaidGetBestTeamOp = gameOperation[EliminateRaidGetBestTeamRequestWrapper, protos.EliminateRaidGetBestTeamResponse](
+	protos.Protocol_EliminateRaid_GetBestTeam,
+)
+
 func (w EliminateRaidGetBestTeamRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
 }
 
 func (s *EliminateRaidService) GetBestTeam(ctx context.Context, session *UserSession, accountID int64) (*protos.EliminateRaidGetBestTeamResponse, error) {
-	w := EliminateRaidGetBestTeamRequestWrapper{
+	param := EliminateRaidGetBestTeamRequestWrapper{
 		EliminateRaidGetBestTeamRequest: &protos.EliminateRaidGetBestTeamRequest{
 			SearchAccountId: accountID,
 		},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_EliminateRaid_GetBestTeam, w)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create eliminate raid get best team request: %w", err)
-	}
-	result := new(protos.EliminateRaidGetBestTeamResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("eliminate raid get best team request failed: %w", err)
-	}
-	return result, nil
+	return eliminateRaidGetBestTeamOp.execute(ctx, s.client, session, param)
 }
 
 type EliminateRaidRankingIndexRequestWrapper struct {
 	*protos.EliminateRaidRankingIndexRequest
 }
+
+const eliminateRaidRankingIndexOp = gameOperation[EliminateRaidRankingIndexRequestWrapper, protos.EliminateRaidRankingIndexResponse](
+	protos.Protocol_EliminateRaid_RankingIndex,
+)
 
 func (w EliminateRaidRankingIndexRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -145,14 +164,5 @@ func (s *EliminateRaidService) GetRankingIndex(ctx context.Context, session *Use
 	param := EliminateRaidRankingIndexRequestWrapper{
 		EliminateRaidRankingIndexRequest: &protos.EliminateRaidRankingIndexRequest{},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_EliminateRaid_RankingIndex, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create eliminate raid ranking index request: %w", err)
-	}
-	result := new(protos.EliminateRaidRankingIndexResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("eliminate raid ranking index request failed: %w", err)
-	}
-	return result, nil
+	return eliminateRaidRankingIndexOp.execute(ctx, s.client, session, param)
 }

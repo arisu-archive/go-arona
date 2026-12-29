@@ -2,7 +2,6 @@ package arona
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/arisu-archive/arona-protos/protos"
 )
@@ -12,6 +11,10 @@ type ShopService service
 type ShopBuyMerchandiseRequestWrapper struct {
 	*protos.ShopBuyMerchandiseRequest
 }
+
+const shopBuyMerchandiseOp = gameOperation[ShopBuyMerchandiseRequestWrapper, protos.ShopBuyMerchandiseResponse](
+	protos.Protocol_Shop_BuyMerchandise,
+)
 
 func (w ShopBuyMerchandiseRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -33,14 +36,5 @@ func (s *ShopService) BuyMerchandise(ctx context.Context, session *UserSession, 
 			PurchaseCount:  m.PurchaseCount,
 		},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Cafe_SummonCharacterTicketUse, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create get cafe info request: %w", err)
-	}
-	result := new(protos.ShopBuyMerchandiseResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("get cafe info request failed: %w", err)
-	}
-	return result, nil
+	return shopBuyMerchandiseOp.execute(ctx, s.client, session, param)
 }

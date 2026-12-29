@@ -30,12 +30,14 @@ Arona Client is a comprehensive Go library that provides a clean, idiomatic inte
 ### Core Services
 
 - **Account Management** - Authentication, Nexon account validation, session handling
-- **Arena** - Competitive ranking information and opponent lists
+- **Arena** - Competitive ranking information, daily rewards, and cumulative time rewards
+- **Cafe** - Cafe info retrieval, character interactions, and character summoning
+- **Clan Operations** - Clan search and member lists
+- **Eliminate Raid** - Specialized eliminate raid lobby, opponent search, team formations, and rankings
+- **Friend System** - Friend search, bulk lookup, and detailed info retrieval
+- **Queuing System** - Ticket management and SQLCipher crypto key retrieval
 - **Raid System** - Raid lobby access, opponent search, team formations, rankings
-- **Eliminate Raid** - Specialized eliminate raid operations and rankings
-- **Clan Operations** - Clan-related functionalities
-- **Friend System** - Friend search, detailed info retrieval
-- **Queuing System** - Ticket management for server queuing
+- **Shop** - Merchandise purchases
 
 ### Advanced Capabilities
 
@@ -48,8 +50,16 @@ Arona Client is a comprehensive Go library that provides a clean, idiomatic inte
 
 ## 📦 Installation
 
+Add the library to your Go module:
+
 ```bash
-go get github.com/arisu-archive/go-arona
+go get github.com/arisu-archive/go-arona/arona
+```
+
+Or install the `arona` CLI tool:
+
+```bash
+go install github.com/arisu-archive/go-arona/cmd/arona@latest
 ```
 
 ### Requirements
@@ -57,7 +67,22 @@ go get github.com/arisu-archive/go-arona
 - Go 1.25 or newer; automatic toolchain selection is defined in `go.mod`
 - Dependencies are managed via Go modules
 
+### CLI Usage
+
+The `cmd/arona` CLI retrieves and decrypts SQLCipher keys from the queuing gateway. Pass `--server` (`asia`, `taiwan`, `north-america`, `europe`, or `korea`) and `--key` (defaults to `./keys/key.pem`). The `--key` file must contain an RSA public key in a single PKIX-encoded `PUBLIC KEY` PEM block (`-----BEGIN PUBLIC KEY-----`), with no PEM headers or trailing data; PKCS#1 `RSA PUBLIC KEY` blocks are not accepted:
+
+```bash
+# Show help and available flags
+arona --server taiwan --help
+
+# Fetch SQLCipher keys as plain text or JSON
+arona --server taiwan keys --key ./keys/key.pem
+arona --server taiwan keys --key ./keys/key.pem --json
+```
+
 ## 🚀 Quick Start
+
+Each example below is a self-contained Go program. Replace the placeholder RSA public key, negotiated AES key bundles, session credentials, and account IDs with your own values before running against a server.
 
 ### Basic Setup
 
@@ -65,103 +90,259 @@ go get github.com/arisu-archive/go-arona
 package main
 
 import (
-    "context"
-    "crypto/rsa"
-    "net/url"
-    
-    "github.com/arisu-archive/go-arona/arona"
-    "github.com/arisu-archive/arona-protos/protos"
+	"context"
+	"crypto/rsa"
+	"fmt"
+	"log"
+
+	"github.com/arisu-archive/arona-protos/protos"
+	"github.com/arisu-archive/go-arona/arona"
 )
 
 func main() {
-    // Initialize the client
-    protocolEncoderURL, _ := url.Parse("https://your-protocol-encoder-service")
-    publicKey := &rsa.PublicKey{...} // Your RSA public key
-    
-    client := arona.NewClient(
-        arona.ServerAsia,
-        protocolEncoderURL,
-        publicKey,
-        nil, // Use default HTTP client
-    )
-    
-    ctx := context.Background()
-    
-    // Example: Authenticate
-    session := &arona.UserSession{...}
-    authResp, err := client.Account.Authenticate(ctx, session)
-    if err != nil {
-        panic(err)
-    }
+	// Replace with your parsed RSA public key.
+	var publicKey *rsa.PublicKey
+
+	client := arona.NewClient(
+		publicKey,
+		nil, // Use default HTTP client
+	).WithServer(arona.ServerAsia)
+
+	ctx := context.Background()
+
+	// Replace with your active session key and negotiated 16-byte AES-128 key/IV bundles.
+	session := &arona.UserSession{
+		SessionKey: &protos.SessionKey{
+			AccountServerId: 123456,
+			MxToken:         "your-mx-token",
+		},
+		ClientKeyBundle: arona.AESKeyBundle{
+			Key: make([]byte, 16), // Replace with your 16-byte client AES key
+			IV:  make([]byte, 16), // Replace with your 16-byte client AES IV
+		},
+		ServerKeyBundle: arona.AESKeyBundle{
+			Key: make([]byte, 16), // Replace with your 16-byte server AES key
+			IV:  make([]byte, 16), // Replace with your 16-byte server AES IV
+		},
+		RequestCount: 0,
+	}
+
+	// Example: Authenticate
+	authResp, err := client.Account.Authenticate(ctx, session)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("Authenticated (server version: %d)\n", authResp.CurrentVersion)
 }
 ```
 
 ### Working with Different Servers
 
 ```go
-// Create client for specific regions
-asiaClient := arona.NewClient(arona.ServerAsia, encoderURL, pubKey, nil)
-naClient := arona.NewClient(arona.ServerNorthAmerica, encoderURL, pubKey, nil)
-euClient := arona.NewClient(arona.ServerEurope, encoderURL, pubKey, nil)
+package main
 
-// Or switch servers dynamically
-newClient := client.WithServer(arona.ServerKorea)
+import (
+	"crypto/rsa"
+	"fmt"
+
+	"github.com/arisu-archive/go-arona/arona"
+)
+
+func main() {
+	var pubKey *rsa.PublicKey // Replace with your parsed RSA public key
+
+	// Create a base client and derive region-specific clients
+	client := arona.NewClient(pubKey, nil)
+	asiaClient := client.WithServer(arona.ServerAsia)
+	naClient := client.WithServer(arona.ServerNorthAmerica)
+	euClient := client.WithServer(arona.ServerEurope)
+
+	// Or switch servers dynamically without modifying the original client
+	krClient := asiaClient.WithServer(arona.ServerKorea)
+
+	fmt.Println(asiaClient.GameURL, naClient.GameURL, euClient.GameURL, krClient.GameURL)
+}
 ```
 
 ### Arena Operations
 
 ```go
-// Get arena rankings
-rankings, err := client.Arena.GetRanks(ctx, 1, 100)
-if err != nil {
-    log.Fatal(err)
-}
+package main
 
-for _, rank := range rankings.Ranks {
-    fmt.Printf("Rank %d: %s\n", rank.Rank, rank.Nickname)
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/arisu-archive/arona-protos/protos"
+	"github.com/arisu-archive/go-arona/arona"
+)
+
+func main() {
+	ctx := context.Background()
+	client := arona.NewClient(nil, nil).WithServer(arona.ServerAsia)
+	session := &arona.UserSession{
+		SessionKey: &protos.SessionKey{
+			AccountServerId: 123456,
+			MxToken:         "your-mx-token",
+		},
+	}
+
+	// Get arena rankings
+	rankings, err := client.Arena.GetRanks(ctx, session, 1, 100)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	for _, user := range rankings.TopRankedUserDBs {
+		fmt.Printf("Rank %d: %s\n", user.Rank, user.NickName)
+	}
 }
 ```
 
 ### Raid System
 
 ```go
-// Search raid opponents by rank
-opponents, err := client.Raid.WithOpponentRank(100).Search(ctx, session)
-if err != nil {
-    log.Fatal(err)
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/arisu-archive/arona-protos/protos"
+	"github.com/arisu-archive/go-arona/arona"
+)
+
+func main() {
+	ctx := context.Background()
+	client := arona.NewClient(nil, nil).WithServer(arona.ServerAsia)
+	session := &arona.UserSession{
+		SessionKey: &protos.SessionKey{
+			AccountServerId: 123456,
+			MxToken:         "your-mx-token",
+		},
+	}
+	const accountID int64 = 123456
+
+	// Search raid opponents by rank
+	opponents, err := client.Raid.WithOpponentRank(100).Search(ctx, session)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// Or search by score
+	opponents, err = client.Raid.WithOpponentScore(5000000).Search(ctx, session)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// Get raid lobby info
+	lobby, err := client.Raid.Lobby(ctx, session)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// Get best team for a player
+	team, err := client.Raid.GetBestTeam(ctx, session, accountID)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Printf("Opponents: %d, Season: %v, Teams: %d\n",
+		len(opponents.OpponentUserDBs), lobby.SeasonType, len(team.RaidTeamSettingDBs))
 }
-
-// Or search by score
-opponents, err = client.Raid.WithOpponentScore(5000000).Search(ctx, session)
-
-// Get raid lobby info
-lobby, err := client.Raid.Lobby(ctx, session)
-
-// Get best team for a player
-team, err := client.Raid.GetBestTeam(ctx, session, accountID)
 ```
 
 ### Friend System
 
 ```go
-// Search for friends
-results, err := client.Friend.Search().
-    ByNickname("PlayerName").
-    Submit(ctx, session)
+package main
 
-// Get detailed friend info
-friendInfo, err := client.Friend.GetDetail(ctx, session, friendAccountID)
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/arisu-archive/arona-flatbuffers/go/flatdata"
+	"github.com/arisu-archive/arona-protos/protos"
+	"github.com/arisu-archive/go-arona/arona"
+)
+
+func main() {
+	ctx := context.Background()
+	client := arona.NewClient(nil, nil).WithServer(arona.ServerAsia)
+	session := &arona.UserSession{
+		SessionKey: &protos.SessionKey{
+			AccountServerId: 123456,
+			MxToken:         "your-mx-token",
+		},
+	}
+	const friendAccountID int64 = 654321
+
+	// Search for friends by friend code and level option
+	results, err := client.Friend.Search().
+		ByCode("FRIENDCODE").
+		WithLevelOption(flatdata.FriendSearchLevelOptionRecommend).
+		Execute(ctx, session)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// Get detailed friend info
+	friendInfo, err := client.Friend.GetDetail(ctx, session, friendAccountID)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Printf("Found %d friends; detail nickname: %s\n", len(results.SearchResult), friendInfo.Nickname)
+}
 ```
 
 ### Custom Request Builder
 
 ```go
-// Build custom requests with headers
-resp, err := client.R().
-    WithSession(session).
-    WithAuthToken("bearer-token").
-    WithHeader("Custom-Header", "value").
-    Game(ctx, protos.Protocol_Custom_Operation, requestPayload)
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/arisu-archive/arona-protos/protos"
+	"github.com/arisu-archive/go-arona/arona"
+)
+
+func main() {
+	ctx := context.Background()
+	client := arona.NewClient(nil, nil).WithServer(arona.ServerAsia)
+	session := &arona.UserSession{
+		SessionKey: &protos.SessionKey{
+			AccountServerId: 123456,
+			MxToken:         "your-mx-token",
+		},
+	}
+
+	// Build a custom request with headers and execute it via Client.Do
+	payload := arona.RaidLobbyRequestWrapper{
+		RaidLobbyRequest: &protos.RaidLobbyRequest{},
+	}
+	req, err := client.R().
+		WithSession(session).
+		WithHeader("Custom-Header", "value").
+		Game(ctx, protos.Protocol_Raid_Lobby, payload)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	result := new(protos.RaidLobbyResponse)
+	resp, err := client.Do(req, result)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Printf("Status: %d, Season: %v\n", resp.StatusCode, result.SeasonType)
+}
 ```
 
 ## 📚 Documentation
@@ -184,17 +365,39 @@ Sessions are managed through the `UserSession` type which maintains:
 - Request counter for packet sequencing
 
 ```go
-session := &arona.UserSession{
-    SessionKey: protos.SessionKey{...},
-    ClientKeyBundle: arona.AESKeyBundle{
-        Key: clientKey,
-        IV:  clientIV,
-    },
-    ServerKeyBundle: arona.AESKeyBundle{
-        Key: serverKey,
-        IV:  serverIV,
-    },
-    RequestCount: 0,
+package main
+
+import (
+	"fmt"
+
+	"github.com/arisu-archive/arona-protos/protos"
+	"github.com/arisu-archive/go-arona/arona"
+)
+
+func main() {
+	// Replace with your 16-byte AES-128 keys and IVs from session negotiation.
+	clientKey := make([]byte, 16)
+	clientIV := make([]byte, 16)
+	serverKey := make([]byte, 16)
+	serverIV := make([]byte, 16)
+
+	session := &arona.UserSession{
+		SessionKey: &protos.SessionKey{
+			AccountServerId: 123456,
+			MxToken:         "your-mx-token",
+		},
+		ClientKeyBundle: arona.AESKeyBundle{
+			Key: clientKey,
+			IV:  clientIV,
+		},
+		ServerKeyBundle: arona.AESKeyBundle{
+			Key: serverKey,
+			IV:  serverIV,
+		},
+		RequestCount: 0,
+	}
+
+	fmt.Printf("Session account=%d requestCount=%d\n", session.AccountServerId, session.RequestCount)
 }
 ```
 
@@ -203,44 +406,85 @@ session := &arona.UserSession{
 The library provides typed errors for better error handling:
 
 ```go
-resp, err := client.Account.Authenticate(ctx, session)
-if err != nil {
-    var sessionErr *arona.InvalidSessionError
-    if errors.As(err, &sessionErr) {
-        // Handle invalid session
-        fmt.Printf("Session error: %s (code: %d)\n", sessionErr.Error(), sessionErr.Code())
-    }
-    
-    var apiErr *arona.ErrWebAPIError
-    if errors.As(err, &apiErr) {
-        // Handle API error
-        fmt.Printf("API error: code=%d, reason=%s\n", 
-            apiErr.Code(), apiErr.Packet.Reason)
-    }
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+
+	"github.com/arisu-archive/arona-protos/protos"
+	"github.com/arisu-archive/go-arona/arona"
+)
+
+func main() {
+	ctx := context.Background()
+	client := arona.NewClient(nil, nil).WithServer(arona.ServerAsia)
+	session := &arona.UserSession{
+		SessionKey: &protos.SessionKey{
+			AccountServerId: 123456,
+			MxToken:         "your-mx-token",
+		},
+	}
+
+	resp, err := client.Account.Authenticate(ctx, session)
+	if err != nil {
+		var sessionErr *arona.InvalidSessionError
+		var apiErr *arona.ErrWebAPIError
+		switch {
+		case errors.As(err, &sessionErr):
+			// Handle invalid session
+			log.Fatalf("Session error: %s (code: %d)", sessionErr.Error(), sessionErr.Code())
+		case errors.As(err, &apiErr):
+			// Handle API error
+			log.Fatalf("API error: code=%d, reason=%s", apiErr.Code(), apiErr.Packet.Reason)
+		default:
+			// Handle transport or other unexpected errors
+			log.Fatalf("Request failed: %v", err)
+		}
+	}
+
+	fmt.Printf("Authenticated (server version: %d)\n", resp.CurrentVersion)
 }
 ```
 
 ### Custom JSON Serialization
 
-Implement the `JSONSerializer` interface for custom serialization:
+Implement the `JSONSerializer` interface for custom serialization. Configure `JSONSerializer` (and other client fields) before sharing the client across goroutines:
 
 ```go
+package main
+
+import (
+	"encoding/json"
+	"io"
+
+	"github.com/arisu-archive/go-arona/arona"
+)
+
 type CustomSerializer struct{}
 
 func (s *CustomSerializer) Serialize(v any, indent string) ([]byte, error) {
-    // Custom serialization logic
+	if indent != "" {
+		return json.MarshalIndent(v, "", indent)
+	}
+	return json.Marshal(v)
 }
 
 func (s *CustomSerializer) Deserialize(data []byte, v any) error {
-    // Custom deserialization logic
+	return json.Unmarshal(data, v)
 }
 
 func (s *CustomSerializer) DeserializeReader(r io.Reader, v any) error {
-    // Custom reader deserialization
+	return json.NewDecoder(r).Decode(v)
 }
 
-// Use custom serializer
-client.JSONSerializer = &CustomSerializer{}
+func main() {
+	client := arona.NewClient(nil, nil).WithServer(arona.ServerAsia)
+	// Use custom serializer
+	client.JSONSerializer = &CustomSerializer{}
+}
 ```
 
 ## 🏗️ Project Structure
@@ -250,17 +494,28 @@ client.JSONSerializer = &CustomSerializer{}
 ├── arona/
 │   ├── account.go           # Account service
 │   ├── arena.go             # Arena service
-│   ├── arona.go             # Core client implementation
+│   ├── cafe.go              # Cafe service
 │   ├── clan.go              # Clan service
+│   ├── client.go            # Client initialization, configuration, and service registration
 │   ├── eliminate_raid.go    # Eliminate raid service
-│   ├── encoder.go           # Protocol encoding
 │   ├── errors.go            # Error types
 │   ├── friend.go            # Friend service
-│   ├── processor.go         # Request/response processing
+│   ├── processor.go         # Request/response cryptographic processing
 │   ├── queuing.go           # Queuing service
 │   ├── raid.go              # Raid service
-│   ├── request_packet.go    # Request packet handling
-│   └── response.go          # Response handling
+│   ├── request.go           # Request builder and multipart encoding
+│   ├── request_packet.go    # Request packet population and RSA encryption
+│   ├── response.go          # Response decoding and API error mapping
+│   ├── serializer.go        # JSON serialization interface and default implementation
+│   ├── server.go            # Server regions and endpoint resolution
+│   ├── service.go           # Shared typed game operation executor
+│   ├── shop.go              # Shop service
+│   └── transport.go         # HTTP execution, decompression, decryption, and body lifecycle
+├── cmd/
+│   └── arona/
+│       ├── command.go       # CLI flags and keys command
+│       ├── crypto.go        # AES key generation and SQLCipher key decryption
+│       └── main.go          # CLI entry point
 ├── go.mod
 ├── go.sum
 ├── LICENSE
