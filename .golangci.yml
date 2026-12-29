@@ -1,4 +1,8 @@
 version: "2"
+
+run:
+  go: "1.25"
+
 linters:
   default: none
   enable:
@@ -14,6 +18,7 @@ linters:
     - errcheck
     - errname
     - errorlint
+    - exptostd
     - fatcontext
     - forbidigo
     - funlen
@@ -30,12 +35,14 @@ linters:
     - goprintffuncname
     - gosec
     - govet
+    - iface
     - ineffassign
     - intrange
     - loggercheck
     - makezero
     - mirror
     - misspell
+    - modernize
     - musttag
     - nakedret
     - nestif
@@ -51,6 +58,7 @@ linters:
     - promlinter
     - protogetter
     - reassign
+    - recvcheck
     - revive
     - rowserrcheck
     - sloglint
@@ -66,6 +74,7 @@ linters:
     - unparam
     - unused
     - usestdlibvars
+    - usetesting
     - wastedassign
     - whitespace
     - wrapcheck
@@ -75,34 +84,6 @@ linters:
       package-average: 10
     errcheck:
       check-type-assertions: true
-    exhaustive:
-      check:
-        - switch
-        - map
-      default-signifies-exhaustive: true
-    exhaustruct:
-      exclude:
-        - ^net/http.Client$
-        - ^net/http.Cookie$
-        - ^net/http.Request$
-        - ^net/http.Response$
-        - ^net/http.Server$
-        - ^net/http.Transport$
-        - ^net/url.URL$
-        - ^os/exec.Cmd$
-        - ^reflect.StructField$
-        - ^github.com/Shopify/sarama.Config$
-        - ^github.com/Shopify/sarama.ProducerMessage$
-        - ^github.com/mitchellh/mapstructure.DecoderConfig$
-        - ^github.com/prometheus/client_golang/.+Opts$
-        - ^github.com/spf13/cobra.Command$
-        - ^github.com/spf13/cobra.CompletionOptions$
-        - ^github.com/stretchr/testify/mock.Mock$
-        - ^github.com/testcontainers/testcontainers-go.+Request$
-        - ^github.com/testcontainers/testcontainers-go.FromDockerfile$
-        - ^golang.org/x/tools/go/analysis.Analyzer$
-        - ^google.golang.org/protobuf/.+Options$
-        - ^gopkg.in/yaml.v3.Node$
     funlen:
       lines: 100
       statements: 50
@@ -128,29 +109,13 @@ linters:
         - module: github.com/gofrs/uuid
           recommendations:
             - github.com/gofrs/uuid/v5
-          reason: gofrs' package was not go module before v5
+          reason: gofrs' package was not a go module before v5
     govet:
       disable:
         - fieldalignment
       enable-all: true
-    inamedparam:
-      skip-single-param: true
     misspell:
       locale: US
-    mnd:
-      ignored-functions:
-        - args.Error
-        - flag.Arg
-        - flag.Duration.*
-        - flag.Float.*
-        - flag.Int.*
-        - flag.Uint.*
-        - os.Chmod
-        - os.Mkdir.*
-        - os.OpenFile
-        - os.WriteFile
-        - prometheus.ExponentialBuckets.*
-        - prometheus.LinearBuckets
     nakedret:
       max-func-lines: 0
     nolintlint:
@@ -161,6 +126,11 @@ linters:
         - gocognit
     perfsprint:
       strconcat: false
+    recvcheck:
+      # Server.Set uses a pointer receiver to mutate the flag value for pflag.Value,
+      # while String and Type stay value receivers so Server constants can call them directly.
+      exclusions:
+        - Server.Set
     revive:
       severity: warning
       enable-all-rules: true
@@ -190,8 +160,8 @@ linters:
         - name: dot-imports
           arguments:
             - allowedPackages:
-              - "github.com/onsi/ginkgo/v2"
-              - "github.com/onsi/gomega"
+                - "github.com/onsi/ginkgo/v2"
+                - "github.com/onsi/gomega"
         - name: enforce-switch-style
           disabled: true
     rowserrcheck:
@@ -227,8 +197,10 @@ linters:
       - third_party$
       - builtin$
       - examples$
+
 issues:
   max-same-issues: 50
+
 formatters:
   enable:
     - gci
@@ -245,8 +217,8 @@ formatters:
         - alias
         - localmodule
     gofumpt:
-      module-path: github.com/arisu-archive/go-arona
-      extra-rules: true
+      extra:
+        group-params: true
     goimports:
       local-prefixes:
         - github.com/arisu-archive/go-arona

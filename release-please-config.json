@@ -4,6 +4,7 @@
     ".": {
       "release-type": "go",
       "package-name": "go-arona",
+      "include-v-in-tag": true,
       "include-component-in-tag": false,
       "changelog-sections": [
         {

@@ -399,3 +399,13 @@ $RECYCLE.BIN/
 # Ignore tmp folder
 tmp/
 output/
+
+# go-foundation build, coverage, profiling, local secrets, and hook overrides
+/bin/
+coverage.html
+*.prof
+*.pprof
+vendor/
+.env.*
+!.env.example
+.lefthook-local.yml

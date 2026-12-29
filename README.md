@@ -518,26 +518,45 @@ func main() {
 │       └── main.go          # CLI entry point
 ├── go.mod
 ├── go.sum
+├── lefthook.yml
 ├── LICENSE
-└── README.md
+├── README.md
+└── Taskfile.yml
 ```
 
 ## 🧪 Testing
 
-The project uses Ginkgo and Gomega. Run the same lint and race-enabled test checks enforced by CI:
+The project uses Ginkgo and Gomega. Local development and CI share a single [Taskfile.yml](Taskfile.yml) that pins repository tools (`golangci-lint`, `lefthook`, `govulncheck`, `actionlint`, `gitleaks`, `editorconfig-checker`, and `pinact`) and invokes them through `go run ...@version` using the Go toolchain declared in `go.mod`.
+
+Install [Go](https://go.dev/) (1.25 or newer) and [Task](https://taskfile.dev/), then verify active versions and run the same checks enforced by CI:
 
 ```bash
-# Run lint checks
-golangci-lint run --timeout=5m ./...
+# Print active Go, Task, configured Taskfile tool pins, and self-reporting tool versions
+task doctor
 
-# Run tests with the race detector
-go test -race ./...
+# Run the full local CI verification suite (build, vet, fmt, lint, mod, hooks, editorconfig, actions, secrets, race tests)
+task ci
 
-# Run tests with the CI coverage profile
-go test -race -covermode=atomic -coverprofile=coverage.out ./...
+# Run individual checks
+task fmt:check
+task lint
+task vet
+task test:race
 
-# Run specific test suite
+# Run tests with the atomic coverage profile and function summary
+task test:cover
+
+# Run vulnerability scan (requires network access)
+task vulncheck
+
+# Run a specific test package directly
 go test -race -v ./arona
+```
+
+To use a pre-installed binary instead of `go run` for a tool, override its Task variable:
+
+```bash
+task lint GOLANGCI_LINT=golangci-lint
 ```
 
 ## 🤝 Contributing
@@ -546,21 +565,29 @@ Contributions are welcome! Please feel free to submit a Pull Request. For major 
 
 ### Development Setup
 
-1. Clone the repository:
+1. Install [Go](https://go.dev/) (1.25 or newer) and [Task](https://taskfile.dev/).
+
+2. Clone the repository:
    ```bash
    git clone https://github.com/arisu-archive/go-arona.git
    cd go-arona
    ```
 
-2. Install dependencies:
+3. Download dependencies and inspect active Go, Task, and configured tool pins:
    ```bash
    go mod download
+   task doctor
    ```
 
-3. Run verification:
+4. Optionally install Git hooks managed by Lefthook (`pre-commit`, `commit-msg`, `pre-push`, `post-merge`, and `post-checkout`):
    ```bash
-   golangci-lint run --timeout=5m ./...
-   go test -race -covermode=atomic -coverprofile=coverage.out ./...
+   task hooks:install
+   ```
+
+5. Run verification before opening a PR:
+   ```bash
+   task fmt
+   task ci
    ```
 
 ### Guidelines
@@ -568,8 +595,8 @@ Contributions are welcome! Please feel free to submit a Pull Request. For major 
 - Follow Go best practices and idiomatic code style
 - Write tests for new features
 - Update documentation for API changes
-- Ensure lint and tests pass before submitting PR
-- Use conventional commit messages
+- Run `task ci` (and `task vulncheck` when online) before submitting a PR
+- Use conventional commit messages (enforced by `task commit-msg` when hooks are installed)
 
 ## 📋 Roadmap
 

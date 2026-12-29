@@ -18,10 +18,10 @@
     "unpadded",
     "Unpadding",
     "wrapcheck"
-],
+  ],
   "go.lintTool": "golangci-lint-v2",
   "go.lintFlags": [
-    "--fix",
+    "--fix"
   ],
   "gopls": {
     "formatting.local": "github.com/arisu-archive/go-arona",
