@@ -5,9 +5,9 @@ go 1.25.0
 toolchain go1.27.5
 
 require (
-	github.com/arisu-archive/arona-flatbuffers v0.14.0
-	github.com/arisu-archive/arona-protos v1.11.0
-	github.com/arisu-archive/protocol-encoder-go/v2 v2.7.0
+	github.com/arisu-archive/arona-flatbuffers v0.15.0
+	github.com/arisu-archive/arona-protos v1.12.0
+	github.com/arisu-archive/protocol-encoder-go/v2 v2.10.0
 	github.com/google/uuid v1.6.0
 	github.com/onsi/ginkgo/v2 v2.32.1
 	github.com/onsi/gomega v1.42.1
