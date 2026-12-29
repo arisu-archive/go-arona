@@ -2,7 +2,6 @@ package arona
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/arisu-archive/arona-flatbuffers/go/flatdata"
 	"github.com/arisu-archive/arona-protos/protos"
@@ -13,6 +12,10 @@ type ClanService service
 type ClanSearchRequestWrapper struct {
 	*protos.ClanSearchRequest
 }
+
+const clanSearchOp = gameOperation[ClanSearchRequestWrapper, protos.ClanSearchResponse](
+	protos.Protocol_Clan_Search,
+)
 
 func (w ClanSearchRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -55,29 +58,16 @@ func (b ClanSearchRequestBuilder) Execute(
 	ctx context.Context,
 	session *UserSession,
 ) (*protos.ClanSearchResponse, error) {
-	return b.service.submitSearch(ctx, session, b.payload)
-}
-
-func (s *ClanService) submitSearch(
-	ctx context.Context,
-	session *UserSession,
-	param ClanSearchRequestWrapper,
-) (*protos.ClanSearchResponse, error) {
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Clan_Search, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create clan search request: %w", err)
-	}
-	result := new(protos.ClanSearchResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("clan search request failed: %w", err)
-	}
-	return result, nil
+	return clanSearchOp.execute(ctx, b.service.client, session, b.payload)
 }
 
 type ClanMemberListRequestWrapper struct {
 	*protos.ClanMemberListRequest
 }
+
+const clanMemberListOp = gameOperation[ClanMemberListRequestWrapper, protos.ClanMemberListResponse](
+	protos.Protocol_Clan_MemberList,
+)
 
 func (w ClanMemberListRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -88,18 +78,10 @@ func (s *ClanService) GetMembers(
 	session *UserSession,
 	clanID int64,
 ) (*protos.ClanMemberListResponse, error) {
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Clan_MemberList, ClanMemberListRequestWrapper{
+	param := ClanMemberListRequestWrapper{
 		ClanMemberListRequest: &protos.ClanMemberListRequest{
 			ClanDBId: clanID,
 		},
-	})
-	if err != nil {
-		return nil, err
 	}
-	result := new(protos.ClanMemberListResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("clan member list request failed: %w", err)
-	}
-	return result, nil
+	return clanMemberListOp.execute(ctx, s.client, session, param)
 }

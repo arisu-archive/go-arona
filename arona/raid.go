@@ -3,7 +3,6 @@ package arona
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/arisu-archive/arona-flatbuffers/go/flatdata"
 	"github.com/arisu-archive/arona-protos/protos"
@@ -14,6 +13,10 @@ type RaidService service
 type RaidOpponentListRequestWrapper struct {
 	*protos.RaidOpponentListRequest
 }
+
+const raidOpponentListOp = gameOperation[RaidOpponentListRequestWrapper, protos.RaidOpponentListResponse](
+	protos.Protocol_Raid_OpponentList,
+)
 
 func (w RaidOpponentListRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -64,88 +67,64 @@ func (s *RaidService) GetOpponents(
 	session *UserSession,
 	payload RaidOpponentListRequestWrapper,
 ) (*protos.RaidOpponentListResponse, error) {
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Raid_OpponentList, payload)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create raid opponent list request: %w", err)
-	}
-	result := new(protos.RaidOpponentListResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("raid opponent list request failed: %w", err)
-	}
-	return result, nil
+	return raidOpponentListOp.execute(ctx, s.client, session, payload)
 }
 
 type RaidLobbyRequestWrapper struct {
 	*protos.RaidLobbyRequest
 }
 
+const raidLobbyOp = gameOperation[RaidLobbyRequestWrapper, protos.RaidLobbyResponse](
+	protos.Protocol_Raid_Lobby,
+)
+
 func (w RaidLobbyRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
 }
 
 func (s *RaidService) Lobby(ctx context.Context, session *UserSession) (*protos.RaidLobbyResponse, error) {
-	w := RaidLobbyRequestWrapper{
+	param := RaidLobbyRequestWrapper{
 		RaidLobbyRequest: &protos.RaidLobbyRequest{},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Raid_Lobby, w)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create raid lobby request: %w", err)
-	}
-	result := new(protos.RaidLobbyResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("raid lobby request failed: %w", err)
-	}
-	return result, nil
+	return raidLobbyOp.execute(ctx, s.client, session, param)
 }
 
 type RaidGetBestTeamRequestWrapper struct {
 	*protos.RaidGetBestTeamRequest
 }
 
+const raidGetBestTeamOp = gameOperation[RaidGetBestTeamRequestWrapper, protos.RaidGetBestTeamResponse](
+	protos.Protocol_Raid_GetBestTeam,
+)
+
 func (w RaidGetBestTeamRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
 }
 
 func (s *RaidService) GetBestTeam(ctx context.Context, session *UserSession, accountID int64) (*protos.RaidGetBestTeamResponse, error) {
-	w := RaidGetBestTeamRequestWrapper{
+	param := RaidGetBestTeamRequestWrapper{
 		RaidGetBestTeamRequest: &protos.RaidGetBestTeamRequest{
 			SearchAccountId: accountID,
 		},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Raid_GetBestTeam, w)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create raid get best team request: %w", err)
-	}
-	result := new(protos.RaidGetBestTeamResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("raid get best team request failed: %w", err)
-	}
-	return result, nil
+	return raidGetBestTeamOp.execute(ctx, s.client, session, param)
 }
 
 type RaidRankingIndexRequestWrapper struct {
 	*protos.RaidRankingIndexRequest
 }
 
+const raidRankingIndexOp = gameOperation[RaidRankingIndexRequestWrapper, protos.RaidRankingIndexResponse](
+	protos.Protocol_Raid_RankingIndex,
+)
+
 func (w RaidRankingIndexRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
 }
 
 func (s *RaidService) GetRankingIndex(ctx context.Context, session *UserSession) (*protos.RaidRankingIndexResponse, error) {
-	w := RaidRankingIndexRequestWrapper{
+	param := RaidRankingIndexRequestWrapper{
 		RaidRankingIndexRequest: &protos.RaidRankingIndexRequest{},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Raid_RankingIndex, w)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create raid ranking index request: %w", err)
-	}
-	result := new(protos.RaidRankingIndexResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("raid ranking index request failed: %w", err)
-	}
-	return result, nil
+	return raidRankingIndexOp.execute(ctx, s.client, session, param)
 }

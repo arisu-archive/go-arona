@@ -2,7 +2,6 @@ package arona
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/arisu-archive/arona-protos/protos"
 )
@@ -12,6 +11,10 @@ type CafeService service
 type CafeInteractRequestWrapper struct {
 	*protos.CafeInteractWithCharacterRequest
 }
+
+const cafeInteractOp = gameOperation[CafeInteractRequestWrapper, protos.CafeInteractWithCharacterResponse](
+	protos.Protocol_Cafe_Interact,
+)
 
 func (w CafeInteractRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -24,21 +27,16 @@ func (c *CafeService) Interact(ctx context.Context, session *UserSession, cafeID
 			CharacterId: characterID,
 		},
 	}
-	req, err := c.client.R().WithSession(session).Game(ctx, protos.Protocol_Cafe_Interact, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create get friend detail request: %w", err)
-	}
-	result := new(protos.CafeInteractWithCharacterResponse)
-	_, err = c.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("get friend detail request failed: %w", err)
-	}
-	return result, nil
+	return cafeInteractOp.execute(ctx, c.client, session, param)
 }
 
 type CafeSummonCharacterRequestWrapper struct {
 	*protos.CafeSummonCharacterRequest
 }
+
+const cafeSummonOp = gameOperation[CafeSummonCharacterRequestWrapper, protos.CafeSummonCharacterResponse](
+	protos.Protocol_Cafe_SummonCharacter,
+)
 
 func (w CafeSummonCharacterRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -51,21 +49,16 @@ func (c *CafeService) Summon(ctx context.Context, session *UserSession, cafeID, 
 			CharacterServerId: characterServerID,
 		},
 	}
-	req, err := c.client.R().WithSession(session).Game(ctx, protos.Protocol_Cafe_SummonCharacter, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create get cafe info request: %w", err)
-	}
-	result := new(protos.CafeSummonCharacterResponse)
-	_, err = c.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("get cafe info request failed: %w", err)
-	}
-	return result, nil
+	return cafeSummonOp.execute(ctx, c.client, session, param)
 }
 
 type CafeSummonCharacterTicketUseRequestWrapper struct {
 	*protos.CafeSummonCharacterTicketUseRequest
 }
+
+const cafeSummonByTicketOp = gameOperation[CafeSummonCharacterTicketUseRequestWrapper, protos.CafeSummonCharacterTicketUseResponse](
+	protos.Protocol_Cafe_SummonCharacterTicketUse,
+)
 
 func (w CafeSummonCharacterTicketUseRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -78,21 +71,16 @@ func (c *CafeService) SummonByTicket(ctx context.Context, session *UserSession, 
 			CharacterServerId: characterServerID,
 		},
 	}
-	req, err := c.client.R().WithSession(session).Game(ctx, protos.Protocol_Cafe_SummonCharacterTicketUse, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create get cafe info request: %w", err)
-	}
-	result := new(protos.CafeSummonCharacterTicketUseResponse)
-	_, err = c.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("get cafe info request failed: %w", err)
-	}
-	return result, nil
+	return cafeSummonByTicketOp.execute(ctx, c.client, session, param)
 }
 
 type CafeGetInfoRequestWrapper struct {
 	*protos.CafeGetInfoRequest
 }
+
+const cafeGetInfoOp = gameOperation[CafeGetInfoRequestWrapper, protos.CafeGetInfoResponse](
+	protos.Protocol_Cafe_Get,
+)
 
 func (w CafeGetInfoRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -104,14 +92,5 @@ func (c *CafeService) GetInfo(ctx context.Context, session *UserSession) (*proto
 			AccountServerId: session.AccountServerId,
 		},
 	}
-	req, err := c.client.R().WithSession(session).Game(ctx, protos.Protocol_Cafe_Get, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create get cafe info request: %w", err)
-	}
-	result := new(protos.CafeGetInfoResponse)
-	_, err = c.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("get cafe info request failed: %w", err)
-	}
-	return result, nil
+	return cafeGetInfoOp.execute(ctx, c.client, session, param)
 }

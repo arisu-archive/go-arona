@@ -2,7 +2,6 @@ package arona
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/arisu-archive/arona-protos/protos"
 )
@@ -12,6 +11,10 @@ type ArenaService service
 type ArenaRankListRequestWrapper struct {
 	*protos.ArenaRankListRequest
 }
+
+const arenaRankListOp = gameOperation[ArenaRankListRequestWrapper, protos.ArenaRankListResponse](
+	protos.Protocol_Arena_RankList,
+)
 
 func (w ArenaRankListRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -29,21 +32,16 @@ func (s *ArenaService) GetRanks(
 			Count:      count,
 		},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Arena_RankList, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create arena rank list request: %w", err)
-	}
-	result := new(protos.ArenaRankListResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get arena rank list response: %w", err)
-	}
-	return result, nil
+	return arenaRankListOp.execute(ctx, s.client, session, param)
 }
 
 type ArenaDailyRewardRequestWrapper struct {
 	*protos.ArenaDailyRewardRequest
 }
+
+const arenaDailyRewardOp = gameOperation[ArenaDailyRewardRequestWrapper, protos.ArenaDailyRewardResponse](
+	protos.Protocol_Arena_DailyReward,
+)
 
 func (w ArenaDailyRewardRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -53,21 +51,16 @@ func (s *ArenaService) DailyReward(ctx context.Context, session *UserSession) (*
 	param := ArenaDailyRewardRequestWrapper{
 		ArenaDailyRewardRequest: &protos.ArenaDailyRewardRequest{},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Arena_DailyReward, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create arena daily reward request: %w", err)
-	}
-	result := new(protos.ArenaDailyRewardResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get arena daily reward response: %w", err)
-	}
-	return result, nil
+	return arenaDailyRewardOp.execute(ctx, s.client, session, param)
 }
 
 type ArenaCumulativeTimeRewardRequestWrapper struct {
 	*protos.ArenaCumulativeTimeRewardRequest
 }
+
+const arenaCumulativeTimeRewardOp = gameOperation[ArenaCumulativeTimeRewardRequestWrapper, protos.ArenaCumulativeTimeRewardResponse](
+	protos.Protocol_Arena_CumulativeTimeReward,
+)
 
 func (w ArenaCumulativeTimeRewardRequestWrapper) Packet() *protos.RequestPacket {
 	return &w.RequestPacket
@@ -77,14 +70,5 @@ func (s *ArenaService) CumulativeTimeReward(ctx context.Context, session *UserSe
 	param := ArenaCumulativeTimeRewardRequestWrapper{
 		ArenaCumulativeTimeRewardRequest: &protos.ArenaCumulativeTimeRewardRequest{},
 	}
-	req, err := s.client.R().WithSession(session).Game(ctx, protos.Protocol_Arena_CumulativeTimeReward, param)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create arena cumulative time reward request: %w", err)
-	}
-	result := new(protos.ArenaCumulativeTimeRewardResponse)
-	_, err = s.client.Do(req, result)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get arena cumulative time reward response: %w", err)
-	}
-	return result, nil
+	return arenaCumulativeTimeRewardOp.execute(ctx, s.client, session, param)
 }
