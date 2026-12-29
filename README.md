@@ -2,7 +2,7 @@
 
 # 🎮 Arona Client
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/arisu-archive/go-arona.svg)](https://pkg.go.dev/github.com/arisu-archive/go-arona) [![Go Report Card](https://goreportcard.com/badge/github.com/arisu-archive/go-arona)](https://goreportcard.com/report/github.com/arisu-archive/go-arona) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) [![CI](https://github.com/arisu-archive/go-arona/actions/workflows/ci.yml/badge.svg)](https://github.com/arisu-archive/go-arona/actions/workflows/ci.yml) [![Codecov](https://codecov.io/gh/arisu-archive/go-arona/graph/badge.svg)](https://codecov.io/gh/arisu-archive/go-arona)
+[![Go Reference](https://pkg.go.dev/badge/github.com/arisu-archive/go-arona/v2/arona.svg)](https://pkg.go.dev/github.com/arisu-archive/go-arona/v2/arona) [![Go Report Card](https://goreportcard.com/badge/github.com/arisu-archive/go-arona)](https://goreportcard.com/report/github.com/arisu-archive/go-arona) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) [![CI](https://github.com/arisu-archive/go-arona/actions/workflows/ci.yml/badge.svg)](https://github.com/arisu-archive/go-arona/actions/workflows/ci.yml) [![Codecov](https://codecov.io/gh/arisu-archive/go-arona/graph/badge.svg)](https://codecov.io/gh/arisu-archive/go-arona)
 
 **A robust Go client library for interacting with Blue Archive game servers**
 
@@ -53,14 +53,22 @@ Arona Client is a comprehensive Go library that provides a clean, idiomatic inte
 Add the library to your Go module:
 
 ```bash
-go get github.com/arisu-archive/go-arona/arona
+go get github.com/arisu-archive/go-arona/v2/arona
 ```
 
 Or install the `arona` CLI tool:
 
 ```bash
-go install github.com/arisu-archive/go-arona/cmd/arona@latest
+go install github.com/arisu-archive/go-arona/v2/cmd/arona@latest
 ```
+
+### Upgrading from v1
+
+Change the package import to `github.com/arisu-archive/go-arona/v2/arona` and run `go mod tidy` after updating your imports.
+
+- Review calls to `Shop.BuyMerchandise`. They now send purchase requests and can spend in-game resources.
+- Pass EliminateRaid search options on each call that needs them. Reusing the builder keeps its original rank or score. Direct calls to `GetOpponents` still update the payload you pass in.
+- Use `errors.Is` or `errors.As` when handling service errors. The messages now include the operation and failure stage.
 
 ### Requirements
 
@@ -96,7 +104,7 @@ import (
 	"log"
 
 	"github.com/arisu-archive/arona-protos/protos"
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 func main() {
@@ -145,7 +153,7 @@ import (
 	"crypto/rsa"
 	"fmt"
 
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 func main() {
@@ -175,7 +183,7 @@ import (
 	"log"
 
 	"github.com/arisu-archive/arona-protos/protos"
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 func main() {
@@ -211,7 +219,7 @@ import (
 	"log"
 
 	"github.com/arisu-archive/arona-protos/protos"
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 func main() {
@@ -266,7 +274,7 @@ import (
 
 	"github.com/arisu-archive/arona-flatbuffers/go/flatdata"
 	"github.com/arisu-archive/arona-protos/protos"
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 func main() {
@@ -310,7 +318,7 @@ import (
 	"log"
 
 	"github.com/arisu-archive/arona-protos/protos"
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 func main() {
@@ -371,7 +379,7 @@ import (
 	"fmt"
 
 	"github.com/arisu-archive/arona-protos/protos"
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 func main() {
@@ -415,7 +423,7 @@ import (
 	"log"
 
 	"github.com/arisu-archive/arona-protos/protos"
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 func main() {
@@ -460,7 +468,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 type CustomSerializer struct{}

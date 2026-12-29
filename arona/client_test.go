@@ -17,7 +17,7 @@ import (
 
 	encoder "github.com/arisu-archive/protocol-encoder-go/v2/pkg/encoder/arona"
 
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 var _ = Describe("Client configuration", func() {

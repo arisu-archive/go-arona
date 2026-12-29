@@ -221,7 +221,7 @@ formatters:
         group-params: true
     goimports:
       local-prefixes:
-        - github.com/arisu-archive/go-arona
+        - github.com/arisu-archive/go-arona/v2
   exclusions:
     generated: lax
     paths:

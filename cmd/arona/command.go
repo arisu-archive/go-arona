@@ -14,7 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 const (
