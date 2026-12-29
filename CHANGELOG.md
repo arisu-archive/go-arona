@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1](https://github.com/arisu-archive/go-arona/compare/v2.0.0...v2.0.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** bump arona-flatbuffers to v0.15.0, arona-protos to v1.12.0, and protocol-encoder-go to v2.10.0 ([#44](https://github.com/arisu-archive/go-arona/issues/44)) ([3ceed6c](https://github.com/arisu-archive/go-arona/commit/3ceed6cb764b8490f5dd58abaff1530601eaa334))
+
 ## [2.0.0](https://github.com/arisu-archive/go-arona/compare/v1.6.2...v2.0.0) (2026-12-29)
 
 
