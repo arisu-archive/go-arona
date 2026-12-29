@@ -24,7 +24,7 @@
     "--fix"
   ],
   "gopls": {
-    "formatting.local": "github.com/arisu-archive/go-arona",
+    "formatting.local": "github.com/arisu-archive/go-arona/v2",
     "formatting.gofumpt": true
   }
 }

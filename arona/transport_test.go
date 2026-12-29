@@ -17,7 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 var _ = Describe("HTTP response lifecycle", func() {

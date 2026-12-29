@@ -1,4 +1,4 @@
-module github.com/arisu-archive/go-arona
+module github.com/arisu-archive/go-arona/v2
 
 go 1.25.0
 

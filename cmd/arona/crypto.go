@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/arisu-archive/go-arona/arona"
+	"github.com/arisu-archive/go-arona/v2/arona"
 )
 
 const aes128KeySize = 16
