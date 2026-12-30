@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.2](https://github.com/arisu-archive/go-arona/compare/v2.0.1...v2.0.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **release:** attach linux-amd64 binary to releases ([#46](https://github.com/arisu-archive/go-arona/issues/46)) ([3696ed0](https://github.com/arisu-archive/go-arona/commit/3696ed03b904fb258663fc4f2dbba89515a4c2ba))
+
 ## [2.0.1](https://github.com/arisu-archive/go-arona/compare/v2.0.0...v2.0.1) (2026-12-29)
 
 
