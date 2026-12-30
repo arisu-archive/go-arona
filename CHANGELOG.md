@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.3](https://github.com/arisu-archive/go-arona/compare/v2.0.2...v2.0.3) (2026-12-30)
+
+
+### Miscellaneous Chores
+
+* **release:** enable force-tag-creation for draft releases ([#49](https://github.com/arisu-archive/go-arona/issues/49)) ([6d2633b](https://github.com/arisu-archive/go-arona/commit/6d2633b5c74677bf4035eb35fc350238061f4ee9))
+
 ## [2.0.2](https://github.com/arisu-archive/go-arona/compare/v2.0.1...v2.0.2) (2026-12-30)
 
 
